@@ -1,0 +1,12 @@
+# Windows RTX 4070 Super (12GB VRAM) YOLO 학습 환경 의존성
+#
+# 1) PyTorch CUDA (RTX 4070 Super 권장: CUDA 12.4)를 먼저 설치하세요:
+#    pip install torch torchvision --index-url https://download.pytorch.org/whl/cu124
+#
+# 2) 이어서 아래 패키지들을 설치하세요:
+#    pip install -r ml/train/requirements-gpu.txt
+
+ultralytics>=8.3.0
+pyyaml>=6.0.1
+numpy>=1.26.0
+opencv-python>=4.10.0

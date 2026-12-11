@@ -39,7 +39,20 @@
 		F6F9E212307480A400CB3A97 /* LiveShotAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6F9E211307480A400CB3A97 /* LiveShotAnalyzer.swift */; };
 		F6F9E214307480D500CB3A97 /* LiveShotViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6F9E213307480D500CB3A97 /* LiveShotViewModel.swift */; };
 		F6F9E216307480F200CB3A97 /* LiveCameraView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6F9E215307480F200CB3A97 /* LiveCameraView.swift */; };
+		A00000000000000000000017 /* BallKalmanTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000117 /* BallKalmanTracker.swift */; };
+		A00000000000000000000018 /* HybridGoalClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000118 /* HybridGoalClassifier.swift */; };
+		A00000000000000000000019 /* ShotAccuracyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000119 /* ShotAccuracyTests.swift */; };
 /* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A00000000000000000000901 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A00000000000000000000700 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A00000000000000000000400;
+			remoteInfo = BasketballShotAnalyzer;
+		};
+/* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
 		2A3B7D3E30A4780500444D5C /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -76,10 +89,21 @@
 		F6F9E211307480A400CB3A97 /* LiveShotAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveShotAnalyzer.swift; sourceTree = "<group>"; };
 		F6F9E213307480D500CB3A97 /* LiveShotViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveShotViewModel.swift; sourceTree = "<group>"; };
 		F6F9E215307480F200CB3A97 /* LiveCameraView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveCameraView.swift; sourceTree = "<group>"; };
+		A00000000000000000000117 /* BallKalmanTracker.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BallKalmanTracker.swift; sourceTree = "<group>"; };
+		A00000000000000000000118 /* HybridGoalClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HybridGoalClassifier.swift; sourceTree = "<group>"; };
+		A00000000000000000000119 /* ShotAccuracyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShotAccuracyTests.swift; sourceTree = "<group>"; };
+		A00000000000000000000120 /* BasketballShotAnalyzerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BasketballShotAnalyzerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
 		A00000000000000000000201 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A00000000000000000000202 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -93,6 +117,7 @@
 			isa = PBXGroup;
 			children = (
 				A00000000000000000000301 /* BasketballShotAnalyzer */,
+				A00000000000000000000309 /* BasketballShotAnalyzerTests */,
 				A00000000000000000000302 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -115,6 +140,7 @@
 			isa = PBXGroup;
 			children = (
 				A00000000000000000000100 /* BasketballShotAnalyzer.app */,
+				A00000000000000000000120 /* BasketballShotAnalyzerTests.xctest */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -157,6 +183,8 @@
 				F6F9E211307480A400CB3A97 /* LiveShotAnalyzer.swift */,
 				F6D03A393075DB410086D8E8 /* MotionService.swift */,
 				F6D03A4E30A331170086D8E8 /* RimAutoDetector.swift */,
+				A00000000000000000000117 /* BallKalmanTracker.swift */,
+				A00000000000000000000118 /* HybridGoalClassifier.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -193,6 +221,14 @@
 			path = Resources;
 			sourceTree = "<group>";
 		};
+		A00000000000000000000309 /* BasketballShotAnalyzerTests */ = {
+			isa = PBXGroup;
+			children = (
+				A00000000000000000000119 /* ShotAccuracyTests.swift */,
+			);
+			path = BasketballShotAnalyzerTests;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -213,6 +249,23 @@
 			productReference = A00000000000000000000100 /* BasketballShotAnalyzer.app */;
 			productType = "com.apple.product-type.application";
 		};
+		A00000000000000000000401 /* BasketballShotAnalyzerTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A00000000000000000000502 /* Build configuration list for PBXNativeTarget "BasketballShotAnalyzerTests" */;
+			buildPhases = (
+				A00000000000000000000603 /* Sources */,
+				A00000000000000000000202 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A00000000000000000000902 /* PBXTargetDependency */,
+			);
+			name = BasketballShotAnalyzerTests;
+			productName = BasketballShotAnalyzerTests;
+			productReference = A00000000000000000000120 /* BasketballShotAnalyzerTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -225,6 +278,10 @@
 				TargetAttributes = {
 					A00000000000000000000400 = {
 						CreatedOnToolsVersion = 26.0;
+					};
+					A00000000000000000000401 = {
+						CreatedOnToolsVersion = 26.0;
+						TestTargetID = A00000000000000000000400;
 					};
 				};
 			};
@@ -243,6 +300,7 @@
 			projectRoot = "";
 			targets = (
 				A00000000000000000000400 /* BasketballShotAnalyzer */,
+				A00000000000000000000401 /* BasketballShotAnalyzerTests */,
 			);
 		};
 /* End PBXProject section */
@@ -294,10 +352,28 @@
 				F6F9E212307480A400CB3A97 /* LiveShotAnalyzer.swift in Sources */,
 				A00000000000000000000014 /* AnalysisResultCard.swift in Sources */,
 				A00000000000000000000015 /* ContentView.swift in Sources */,
+				A00000000000000000000017 /* BallKalmanTracker.swift in Sources */,
+				A00000000000000000000018 /* HybridGoalClassifier.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A00000000000000000000603 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A00000000000000000000019 /* ShotAccuracyTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A00000000000000000000902 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A00000000000000000000400 /* BasketballShotAnalyzer */;
+			targetProxy = A00000000000000000000901 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
 		A00000000000000000000800 /* Debug */ = {
@@ -388,6 +464,58 @@
 			};
 			name = Release;
 		};
+		A00000000000000000000804 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 5YYS9UB4F9;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.BasketballShotAnalyzerTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphonesimulator iphoneos";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/BasketballShotAnalyzer.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/BasketballShotAnalyzer";
+			};
+			name = Debug;
+		};
+		A00000000000000000000805 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 5YYS9UB4F9;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.example.BasketballShotAnalyzerTests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphonesimulator iphoneos";
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/BasketballShotAnalyzer.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/BasketballShotAnalyzer";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -405,6 +533,15 @@
 			buildConfigurations = (
 				A00000000000000000000802 /* Debug */,
 				A00000000000000000000803 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A00000000000000000000502 /* Build configuration list for PBXNativeTarget "BasketballShotAnalyzerTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A00000000000000000000804 /* Debug */,
+				A00000000000000000000805 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

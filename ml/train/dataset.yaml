@@ -1,0 +1,22 @@
+# ARC 45 공(ball) + 림(rim) 객체 탐지 YOLO 데이터셋 설정
+# 실제 데이터셋은 .gitignore로 제외된 ml/datasets/arc45_ball_rim/ 아래에 배치합니다.
+#
+# 권장 디렉터리 구조:
+# ml/datasets/arc45_ball_rim/
+# ├── images/
+# │   ├── train/
+# │   ├── val/
+# │   └── test/
+# └── labels/
+#     ├── train/
+#     ├── val/
+#     └── test/
+
+path: ../datasets/arc45_ball_rim
+train: images/train
+val: images/val
+test: images/test
+
+names:
+  0: ball
+  1: rim

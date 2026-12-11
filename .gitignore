@@ -60,3 +60,30 @@ fastlane/report.xml
 fastlane/Preview.html
 fastlane/screenshots/**/*.png
 fastlane/test_output
+
+# OS metadata
+.DS_Store
+**/.DS_Store
+Thumbs.db
+desktop.ini
+
+# Python & ML (Windows RTX 4070 Super / MacBook)
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.ipynb_checkpoints/
+.pytest_cache/
+
+# Large ML datasets, training runs, and raw videos
+ml/datasets/
+ml/runs/
+ml/videos/
+ml/weights/*.pt
+ml/weights/*.onnx
+*.mp4
+*.mov
+*.MOV
+*.avi
+

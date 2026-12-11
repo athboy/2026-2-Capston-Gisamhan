@@ -1,0 +1,6 @@
+# MacBook Core ML(.mlpackage) 변환 환경 의존성
+# macOS에서 실행 권장:
+#   pip install -r ml/export/requirements-export.txt
+
+ultralytics>=8.3.0
+coremltools>=8.0

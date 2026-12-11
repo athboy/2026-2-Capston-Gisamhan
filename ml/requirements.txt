@@ -1,0 +1,3 @@
+# ARC 45 ML & Benchmark 공통 의존성 (Windows / macOS 공용)
+numpy>=1.26.0
+opencv-python>=4.10.0
