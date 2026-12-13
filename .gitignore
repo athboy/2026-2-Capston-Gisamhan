@@ -76,6 +76,9 @@ __pycache__/
 .ipynb_checkpoints/
 .pytest_cache/
 
+# Secrets (Roboflow API 키 등)
+.env
+
 # Large ML datasets, training runs, and raw videos
 ml/datasets/
 ml/runs/
