@@ -12,6 +12,31 @@ import argparse
 from pathlib import Path
 import sys
 
+import yaml
+
+
+def resolve_dataset_yaml(yaml_path: Path, output_dir: Path) -> Path:
+    """dataset.yaml의 상대 path를 yaml 파일 위치 기준 절대 경로로 해석한다.
+
+    Ultralytics는 상대 path를 yaml 파일 위치가 아니라 전역 settings.json의 datasets_dir
+    기준으로 해석하므로, 절대 경로로 정규화한 사본을 ml/runs 아래에 생성해 넘긴다.
+    """
+    resolved_src = yaml_path.resolve()
+    data = yaml.safe_load(resolved_src.read_text(encoding="utf-8"))
+    raw_path = data.get("path")
+    if not raw_path or Path(raw_path).is_absolute():
+        return resolved_src
+
+    abs_dataset_dir = (resolved_src.parent / raw_path).resolve()
+    data["path"] = abs_dataset_dir.as_posix()
+    output_dir.mkdir(parents=True, exist_ok=True)
+    resolved_yaml = output_dir / f"{resolved_src.stem}_resolved.yaml"
+    resolved_yaml.write_text(
+        yaml.safe_dump(data, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+    )
+    return resolved_yaml
+
 
 def parse_args(argv: list[str]) -> argparse.Namespace:
     default_data = Path(__file__).resolve().parent / "dataset.yaml"
@@ -48,9 +73,11 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 1
 
+    resolved_data = resolve_dataset_yaml(args.data, args.project)
+
     print("=== ARC 45 YOLO 학습 시작 ===")
     print(f"- 모델: {args.model}")
-    print(f"- 데이터셋: {args.data}")
+    print(f"- 데이터셋: {args.data} (해석 경로: {resolved_data})")
     print(f"- 해상도/배치/에폭: {args.imgsz}px / batch={args.batch} / epochs={args.epochs}")
     print(f"- 장치: {args.device}")
 
@@ -58,7 +85,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # 실내 체육관 + 야외 코트 조명 변화 및 빠른 농구공(작은 객체)에 맞춘 증강 설정
     train_results = model.train(
-        data=str(args.data),
+        data=str(resolved_data),
         imgsz=args.imgsz,
         epochs=args.epochs,
         batch=args.batch,
@@ -85,7 +112,13 @@ def main(argv: list[str] | None = None) -> int:
 
     if best_weights.exists():
         best_model = YOLO(str(best_weights))
-        metrics = best_model.val(data=str(args.data), imgsz=args.imgsz, device=args.device)
+        metrics = best_model.val(
+            data=str(resolved_data),
+            imgsz=args.imgsz,
+            device=args.device,
+            project=str(args.project),
+            name=f"{args.name}_val",
+        )
         print("\n=== 검증(Val) 요약 지표 ===")
         print(f"- mAP@50     : {metrics.box.map50:.4f}")
         print(f"- mAP@50-95  : {metrics.box.map:.4f}")
