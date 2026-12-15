@@ -23,18 +23,18 @@
 ### 1-1. Ground Truth(GT) 벤치마크 데이터셋 구축
 - [ ] 실내·야외 다양한 조명/거리에서 촬영한 **테스트 영상 세트** 확보 (최소 30~50슛 이상: 스위치 골, 림 맞고 골, 림 튕김 노골, 앞/뒤 에어볼 노골 포함)
 - [ ] 가능하면 120fps 고속 촬영 영상으로 공 중심점을 프레임별 수동 라벨링하여 **실제 입사각(GT) 및 골 여부(GT)** 메타데이터 작성
-- [ ] Python 오프라인 평가 스크립트(`ml/benchmark/`) 구축 → 알고리즘 수정 시 MAE / 골 판정 F1-Score 자동 산출
+- [x] Python 오프라인 평가 스크립트(`ml/benchmark/`) 구축 → 알고리즘 수정 시 MAE / 골 판정 F1-Score 자동 산출 (단위 테스트 10/10 통과)
 
 ### 1-2. 공·림 전용 AI 탐지기 + 추적기(Kalman) 교체
-- [ ] Windows RTX 4070 Super에서 경량 객체 탐지 모델(예: YOLO11n) 학습
-  - 탐지 클래스: `ball`, `rim` (필요 시 `backboard` / `net` 추가 검토)
+- [x] Windows RTX 4070 Super에서 경량 객체 탐지 모델(YOLO11n 640px / 960px) 1차 학습 및 정량 비교 완료 ([`docs/YOLO_TRAINING_REPORT.md`](YOLO_TRAINING_REPORT.md) — Test mAP@50: 640px `0.932` / 960px `0.949`)
+  - 탐지 클래스: `ball`, `rim` (직접 촬영 200~400장 추가 파인튜닝 예정)
 - [ ] Core ML(`.mlpackage`, FP16/INT8) 변환 후 iPhone Neural Engine 추론 속도 검증 (목표: 30~60fps 실시간 유지)
-- [ ] 기존 `VNDetectTrajectoriesRequest` 단독 의존 구조에서 **Core ML 공 탐지 + Kalman Filter 추적기** 파이프라인으로 전환
-- [ ] 기존 코드 정리: 중복 파일(`RimDetector.swift` vs `RimAutoDetector.swift`) 및 빈 파일(`Untitled.swift`) 정리
+- [ ] 기존 `VNDetectTrajectoriesRequest` 단독 의존 구조에서 **Core ML 공 탐지 + Kalman Filter 추적기** 파이프라인으로 전환 (`BallKalmanTracker` 구현 완료, 실시간 파이프라인 연동 예정)
+- [x] 기존 코드 정리: 중복 파일(`RimDetector.swift` vs `RimAutoDetector.swift`) 및 빈 파일(`Untitled.swift`) 정리
 
 ### 1-3. 입사각 정확도 개선 & 물리적 신뢰도 증명
 - [ ] 백보드/림 규격(림 지름 45cm, 백보드 내부 사각형 59×45cm) 기반 원근/기울기 보정 정밀화
-- [ ] **중력가속도($g \approx 9.81\text{ m/s}^2$) 역산 검증** 구현: 궤적 곡률과 타임스탬프로 역산한 $g$ 값의 오차를 계산해 각 측정의 **물리 신뢰도(Physics Sanity Score)** 산출
+- [x] **중력가속도($g \approx 9.81\text{ m/s}^2$) 역산 검증** 구현: 궤적 곡률과 타임스탬프로 역산한 $g$ 값의 오차를 계산해 각 측정의 **물리 신뢰도(Physics Sanity Score)** 산출 (`ShotPhysics` + XCTest 6/6 통과)
 - [ ] GT 영상 대비 앱 산출 입사각 **MAE ±2.0° 이내** 달성 및 벤치마크 리포트 기록
 
 ### 1-4. 측면 촬영 골/노골 판정 고도화 (하이브리드 물리 + 시각 단서)
