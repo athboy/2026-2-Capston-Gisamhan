@@ -142,6 +142,18 @@ final class ShotAccuracyTests: XCTestCase {
         XCTAssertTrue(decision.bouncedOut)
     }
 
+    // MARK: - 4. Core ML (.mlpackage) 모델 번들 로드 검증
+
+    func testArc45CoreMLModelsLoadAndSwitch() {
+        let detector = Arc45ObjectDetector(initialVariant: .fast640)
+        XCTAssertTrue(detector.isLoaded, "Arc45Detector640.mlmodelc 로드 실패")
+        XCTAssertEqual(detector.variant, .fast640)
+
+        XCTAssertTrue(detector.selectVariant(.accurate960), "Arc45Detector960.mlmodelc 전환 실패")
+        XCTAssertEqual(detector.variant, .accurate960)
+        XCTAssertTrue(detector.isLoaded)
+    }
+
     // MARK: - Helpers
 
     private func makeSyntheticShot(

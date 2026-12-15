@@ -42,6 +42,11 @@
 		A00000000000000000000017 /* BallKalmanTracker.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000117 /* BallKalmanTracker.swift */; };
 		A00000000000000000000018 /* HybridGoalClassifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000118 /* HybridGoalClassifier.swift */; };
 		A00000000000000000000019 /* ShotAccuracyTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000119 /* ShotAccuracyTests.swift */; };
+		A00000000000000000000020 /* Arc45ObjectDetector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000121 /* Arc45ObjectDetector.swift */; };
+		A00000000000000000000021 /* NetMotionAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000122 /* NetMotionAnalyzer.swift */; };
+		A00000000000000000000022 /* DetectorTelemetryBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000123 /* DetectorTelemetryBadge.swift */; };
+		A00000000000000000000023 /* Arc45Detector640.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000124 /* Arc45Detector640.mlpackage */; };
+		A00000000000000000000024 /* Arc45Detector960.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000125 /* Arc45Detector960.mlpackage */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -93,6 +98,11 @@
 		A00000000000000000000118 /* HybridGoalClassifier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HybridGoalClassifier.swift; sourceTree = "<group>"; };
 		A00000000000000000000119 /* ShotAccuracyTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShotAccuracyTests.swift; sourceTree = "<group>"; };
 		A00000000000000000000120 /* BasketballShotAnalyzerTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BasketballShotAnalyzerTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		A00000000000000000000121 /* Arc45ObjectDetector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Arc45ObjectDetector.swift; sourceTree = "<group>"; };
+		A00000000000000000000122 /* NetMotionAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NetMotionAnalyzer.swift; sourceTree = "<group>"; };
+		A00000000000000000000123 /* DetectorTelemetryBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetectorTelemetryBadge.swift; sourceTree = "<group>"; };
+		A00000000000000000000124 /* Arc45Detector640.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = Arc45Detector640.mlpackage; sourceTree = "<group>"; };
+		A00000000000000000000125 /* Arc45Detector960.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = Arc45Detector960.mlpackage; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -185,6 +195,8 @@
 				F6D03A4E30A331170086D8E8 /* RimAutoDetector.swift */,
 				A00000000000000000000117 /* BallKalmanTracker.swift */,
 				A00000000000000000000118 /* HybridGoalClassifier.swift */,
+				A00000000000000000000121 /* Arc45ObjectDetector.swift */,
+				A00000000000000000000122 /* NetMotionAnalyzer.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -208,6 +220,7 @@
 				F6D03A41307E2D380086D8E8 /* HUDTheme.swift */,
 				F6D03A473086EC770086D8E8 /* HistoryView.swift */,
 				F6D03A493086EC8F0086D8E8 /* SettingsView.swift */,
+				A00000000000000000000123 /* DetectorTelemetryBadge.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -217,6 +230,8 @@
 			children = (
 				A00000000000000000000116 /* Assets.xcassets */,
 				F6D03A4B30A1F8460086D8E8 /* RimDetector.mlmodel */,
+				A00000000000000000000124 /* Arc45Detector640.mlpackage */,
+				A00000000000000000000125 /* Arc45Detector960.mlpackage */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -354,6 +369,11 @@
 				A00000000000000000000015 /* ContentView.swift in Sources */,
 				A00000000000000000000017 /* BallKalmanTracker.swift in Sources */,
 				A00000000000000000000018 /* HybridGoalClassifier.swift in Sources */,
+				A00000000000000000000020 /* Arc45ObjectDetector.swift in Sources */,
+				A00000000000000000000021 /* NetMotionAnalyzer.swift in Sources */,
+				A00000000000000000000022 /* DetectorTelemetryBadge.swift in Sources */,
+				A00000000000000000000023 /* Arc45Detector640.mlpackage in Sources */,
+				A00000000000000000000024 /* Arc45Detector960.mlpackage in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

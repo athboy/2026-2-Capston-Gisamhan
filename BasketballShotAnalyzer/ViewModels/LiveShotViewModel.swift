@@ -25,6 +25,16 @@ final class LiveShotViewModel: ObservableObject {
     @Published private(set) var orientation: ScreenOrientation = .landscapeRight
     @Published private(set) var notice: String?
 
+    // 실시간 AI 추론 성능(640px/960px, FPS, ms, g 역산 오차)
+    @Published private(set) var telemetry = DetectorTelemetry(
+        variant: .fast640,
+        inferenceMs: 0,
+        effectiveFPS: 0,
+        modelLoaded: false,
+        lastGravityErrorPercent: nil,
+        lastGravityValid: nil
+    )
+
     // 5단계: 저장용 기억 공간
     private var records: [ShotRecord] = []
     private var sessionID = UUID()
@@ -91,6 +101,17 @@ final class LiveShotViewModel: ObservableObject {
         analyzer.onShot = { [weak self] report in
             Task { @MainActor in self?.receive(report) }
         }
+        analyzer.onTelemetry = { [weak self] telemetry in
+            Task { @MainActor in self?.telemetry = telemetry }
+        }
+        telemetry = DetectorTelemetry(
+            variant: analyzer.activeVariant,
+            inferenceMs: 0,
+            effectiveFPS: 0,
+            modelLoaded: analyzer.hasModel,
+            lastGravityErrorPercent: nil,
+            lastGravityValid: nil
+        )
         motion.onUpdate = { [weak self] pitch, roll in
             Task { @MainActor in
                 self?.tiltPitch = pitch
@@ -181,6 +202,17 @@ final class LiveShotViewModel: ObservableObject {
         Task {
             try? await Task.sleep(for: .seconds(5))
             if notice == message { notice = nil }
+        }
+    }
+
+    // MARK: - 모델 전환 (640px ↔ 960px)
+
+    func toggleModelVariant() {
+        let next = analyzer.activeVariant.toggled
+        if analyzer.selectModelVariant(next) {
+            showNotice("AI 모델 전환: YOLO11n \(next.shortLabel)")
+        } else {
+            showNotice("\(next.shortLabel) 모델을 번들에서 찾을 수 없어요.")
         }
     }
 

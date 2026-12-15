@@ -550,7 +550,13 @@ struct LiveCameraView: View {
                 if vm.rimOnRight {
                     menuGroup(leading: true)
                     Spacer(minLength: 0)
+                    DetectorTelemetryBadge(telemetry: vm.telemetry) {
+                        vm.toggleModelVariant()
+                    }
                 } else {
+                    DetectorTelemetryBadge(telemetry: vm.telemetry) {
+                        vm.toggleModelVariant()
+                    }
                     Spacer(minLength: 0)
                     menuGroup(leading: false)
                 }
