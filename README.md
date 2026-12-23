@@ -64,8 +64,8 @@ ARC 45는 알고리즘을 바꿀 때마다 **정량 지표로 전후를 비교**
   * Kalman 추적기의 누락 프레임 보간, 이상치 제거, 림 구간 가림 생존
   * Core ML(`640px`/`960px`) 번들 로드·전환, 림 상단 평면 보정, 회전 방향 그물 모션 ROI 검증
   * 하이브리드 골 판정: 스위시 골 / 바닥 바운스 분리 / 림 맞고 골(Rim-In) / 뱅크샷 가림 / 앞 에어볼 / 림 튕김 노골 구분
-* **Python 오프라인 벤치마크 & 2차 골 분류기 테스트** (`ml/benchmark/` 10/10 + `ml/goal_classifier/` 3/3 = **13/13 통과**)
-  * GT 라벨링 도구 → 물리 계산(g 역산) → YOLO + Kalman + 하이브리드 판정 평가 + Rim-ROI 4×4 몽타주 규격 검증
+* **Python 오프라인 벤치마크 & 2차 골 분류기 테스트** (`ml/benchmark/` 10/10 + `ml/goal_classifier/` 8/8 = **18/18 통과**)
+  * GT 라벨링 도구 → 물리 계산(g 역산) → YOLO + Kalman + 하이브리드 판정 평가 + 2-Pass 후보 추출 · 누수 방지 분할 · 교차 영상 정적 배경 치환 규격 검증
 
 ---
 
@@ -73,12 +73,12 @@ ARC 45는 알고리즘을 바꿀 때마다 **정량 지표로 전후를 비교**
 
 | Phase | 내용 | 상태 |
 | :--- | :--- | :--- |
-| **1. 검증 기반 & 정확도** | GT 벤치마크, YOLO11n(640/960) Core ML 실시간 통합, Kalman 추적, g 역산 검증, 하이브리드 + 2차 AI 골 판정 | 🔨 **진행 중** — 1차 YOLO11n 실기기 51fps 검증·하이브리드 패치 완료, **Windows에서 2차 Rim-ROI 골/노골 분류기(`ml/goal_classifier/`) 학습 예정** |
+| **1. 검증 기반 & 정확도** | GT 벤치마크, YOLO11n(640/960) Core ML 실시간 통합, Kalman 추적, g 역산 검증, 하이브리드 + 2차 AI 골 판정 | 🔨 **진행 중** — 1차 YOLO11n 실기기 51fps 검증 및 Windows 2차 Rim-ROI 골 분류기(`arc45_goal_cls.pt`, Val Acc `86.8%`) 학습 완료, **MacBook에서 Core ML 변환·탑재 예정** |
 | **2. 분석 기능 확장 & 시연 안정화** | 앨범 영상 실시간 스트리밍 분석, 내장 데모 모드, 슈팅 폼 분석, 개인화 목표 입사각 | 🔨 **진행 중** — 앨범 영상 실시간 스트리밍 분석 모드(`VideoAnalysisView`) 완료 |
 | 3. 실전 코칭 UX | TTS 음성 코칭, 슛 리플레이, 장기 성장 대시보드, 리팩토링 | ⏳ 예정 |
 | 4. 출시 & 페스티벌 패키징 | TestFlight, App Store 출시, SW페스티벌 제출 자료 | ⏳ 예정 |
 
-자세한 계획은 [`docs/ROADMAP.md`](docs/ROADMAP.md)를 참고하세요.
+자세한 계획은 [`docs/ROADMAP.md`](docs/ROADMAP.md), **MacBook에서 바로 이어할 작업 체크리스트는 [`docs/HANDOFF.md`](docs/HANDOFF.md)**를 참고하세요.
 
 ---
 
@@ -95,8 +95,10 @@ ARC 45는 알고리즘을 바꿀 때마다 **정량 지표로 전후를 비교**
 │   ├── benchmark/                     # GT 라벨링, g 역산 물리 검증, 입사각·골 판정 평가 (CAPTURE_GUIDE.md)
 │   └── export/                        # .pt → Core ML(.mlpackage) 변환·양자화 (MacBook 권장)
 ├── docs/
+│   ├── HANDOFF.md                     # Windows ↔ MacBook 작업 인수인계 체크리스트
 │   ├── ROADMAP.md                     # 디벨롭 로드맵
-│   └── YOLO_TRAINING_REPORT.md        # YOLO11n 640px vs 960px 학습·실기기 비교 리포트
+│   ├── YOLO_TRAINING_REPORT.md        # YOLO11n 640px vs 960px 학습·실기기 비교 리포트
+│   └── GOAL_CLASSIFIER_REPORT.md      # 2차 Rim-ROI 골/노골 분류기 학습·교차 배경 치환 리포트
 ├── RimDetector.mlproj/                # Create ML 림 탐지 프로젝트
 └── AGENTS.md                          # 에이전트 협업 및 코딩 규칙서
 ```

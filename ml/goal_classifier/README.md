@@ -10,13 +10,23 @@
 
 ## Windows RTX 4070 Super 실행 순서
 
-### 1. 농구 영상에서 슛 후보 자동 추출 (박스 라벨링 불필요)
+### 0. (선택) 공개 고정 카메라 슈팅 영상 자동 수집
+`ffmpeg` 없이도 OpenCV에서 바로 열리는 H.264(`avc1`) 연습 영상을 수집하고, 1차 YOLO11n(960px)으로 림 검출률과 카메라 고정 여부를 자동 검증합니다.
+```powershell
+python ml/goal_classifier/collect_videos.py `
+  --out-dir ml/videos `
+  --weights ml/weights/arc45_yolo11n_960.pt `
+  --target-videos 8
+```
+
+### 1. 농구 영상에서 슛 후보 자동 추출 (박스 라벨링 불필요 · 2-Pass GPU)
 `ml/videos/` 폴더에 수집한 실내·야외 농구 슈팅 영상들을 넣고 실행합니다.
 ```powershell
 python ml/goal_classifier/extract_candidates.py `
   --videos-dir ml/videos `
   --weights ml/weights/arc45_yolo11n_960.pt `
-  --out-dir ml/datasets/arc45_goal_cls/unlabeled
+  --out-dir ml/datasets/arc45_goal_cls/unlabeled `
+  --device 0 --batch 16
 ```
 
 ### 2. 1-Key 초고속 라벨링 (`G` = 골, `M` = 노골)
@@ -29,15 +39,26 @@ python ml/goal_classifier/label_clips.py `
 ```
 - **권장 수량**: 초기 검증 `made 150+ / miss 150+` (증강 포함 600장+), 앱스토어 출시 목표 `made 400+ / miss 400+`
 
-### 3. YOLO11n-cls 학습 (RTX 4070 Super 약 3~10분)
+### 3. 영상 단위 균형 재분할 + 교차 영상 정적 배경 치환
+원본 라벨을 `_originals/`에 백업한 뒤, 데이터 누수 없는 1:1 `val` 분할과 배경 지름길 제거용 `train` 교차 배경 치환 증강을 생성합니다.
 ```powershell
-python ml/goal_classifier/train_goal_cls.py `
-  --data ml/datasets/arc45_goal_cls `
-  --imgsz 384 --epochs 60 --batch 64 --device 0
+python ml/goal_classifier/rebalance_dataset.py `
+  --dataset-dir ml/datasets/arc45_goal_cls `
+  --target-per-class 480
 ```
 
-### 4. MacBook에서 Core ML 변환 & 앱 자동 활성화
-학습된 `best.pt`를 `ml/weights/arc45_goal_cls.pt`로 옮긴 뒤 MacBook에서 변환합니다.
+### 4. YOLO11n-cls 학습 및 정량 검증 (RTX 4070 Super 약 2~3분)
+```powershell
+python ml/goal_classifier/train_goal_cls.py `
+  --model ml/weights/yolo11n-cls.pt `
+  --data ml/datasets/arc45_goal_cls `
+  --imgsz 384 --epochs 60 --batch 64 `
+  --freeze 5 --lr0 0.0003 --weight-decay 0.01 --dropout 0.35 --device 0
+```
+*(최적 가중치는 `ml/weights/arc45_goal_cls.pt`로 자동 복사되며, 검증 지표는 `val_metrics.json`에 저장됩니다.)*
+
+### 5. MacBook에서 Core ML 변환 & 앱 자동 활성화
+학습 완료된 `ml/weights/arc45_goal_cls.pt`를 GitHub로 동기화한 뒤 MacBook에서 변환합니다.
 ```bash
 .venv/bin/python ml/export/export_coreml.py \
   --weights ml/weights/arc45_goal_cls.pt \

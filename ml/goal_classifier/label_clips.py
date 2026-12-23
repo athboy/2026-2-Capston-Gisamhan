@@ -67,6 +67,19 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _count_existing_labels(dataset_dir: Path) -> tuple[int, int]:
+    """미러 증강본을 제외한 원본 라벨 수(made, miss)를 집계한다."""
+    counts = {"made": 0, "miss": 0}
+    for split in ("train", "val"):
+        for cls_name in ("made", "miss"):
+            folder = dataset_dir / split / cls_name
+            if folder.exists():
+                counts[cls_name] += sum(
+                    1 for p in folder.glob("*.jpg") if not p.stem.endswith("_mirror")
+                )
+    return counts["made"], counts["miss"]
+
+
 def main(argv: list[str] | None = None) -> int:
     import cv2
 
@@ -82,19 +95,21 @@ def main(argv: list[str] | None = None) -> int:
     skipped_dir = args.unlabeled_dir / "_skipped"
     skipped_dir.mkdir(parents=True, exist_ok=True)
 
+    made_count, miss_count = _count_existing_labels(args.dataset_dir)
+
     print(
         "\n[조작 키 안내]\n"
-        "  g : 골 (MADE)\n"
-        "  m : 노골 (MISS)\n"
-        "  s : 슛 아님 / 건너뛰기 (SKIP)\n"
-        "  u : 직전 라벨 취소 (UNDO)\n"
-        "  q / ESC : 종료\n"
+        "  g / G : 골 (MADE)\n"
+        "  m / M : 노골 (MISS)\n"
+        "  s / S : 슛 아님 / 건너뛰기 (SKIP)\n"
+        "  u / U : 직전 라벨 취소 (UNDO)\n"
+        "  q / Q / ESC : 종료\n"
     )
 
     window = "ARC 45 Goal Labeler [G:Made | M:Miss | S:Skip | U:Undo | Q:Quit]"
     cv2.namedWindow(window, cv2.WINDOW_NORMAL)
 
-    history: list[tuple[Path, list[Path]]] = []
+    history: list[tuple[Path, list[Path], str | None]] = []
     idx = 0
     try:
         while 0 <= idx < len(montages):
@@ -125,10 +140,10 @@ def main(argv: list[str] | None = None) -> int:
                 cv2.rectangle(combined, (0, 0), (combined.shape[1], 34), (15, 15, 20), -1)
                 cv2.putText(
                     combined,
-                    f"[{idx + 1}/{len(montages)}] {clip_id} | [G] MADE  [M] MISS  [S] SKIP  [U] UNDO",
+                    f"[{idx + 1}/{len(montages)}] MADE:{made_count} MISS:{miss_count} | [G]MADE [M]MISS [S]SKIP [U]UNDO",
                     (10, 23),
                     cv2.FONT_HERSHEY_SIMPLEX,
-                    0.55,
+                    0.52,
                     (0, 225, 255),
                     2,
                 )
@@ -136,10 +151,10 @@ def main(argv: list[str] | None = None) -> int:
                 key = cv2.waitKey(50) & 0xFF
                 frame_cursor += 1
 
-                if key in (ord("q"), 27):
+                if key in (ord("q"), ord("Q"), 27):
                     return 0
-                if key in (ord("g"), ord("m")):
-                    cls_name = "made" if key == ord("g") else "miss"
+                if key in (ord("g"), ord("G"), ord("m"), ord("M")):
+                    cls_name = "made" if key in (ord("g"), ord("G")) else "miss"
                     split = _assign_split(source_stem, val_ratio=args.val_ratio)
                     dst = args.dataset_dir / split / cls_name / f"{clip_id}.jpg"
                     shutil.copy2(montage_path, dst)
@@ -152,32 +167,40 @@ def main(argv: list[str] | None = None) -> int:
                     done_dir.mkdir(exist_ok=True)
                     moved = done_dir / montage_path.name
                     shutil.move(str(montage_path), str(moved))
-                    history.append((moved, created))
-                    print(f"[{idx + 1}/{len(montages)}] {clip_id} → {split}/{cls_name}")
+                    history.append((moved, created, cls_name))
+                    if cls_name == "made":
+                        made_count += 1
+                    else:
+                        miss_count += 1
+                    print(f"[{idx + 1}/{len(montages)}] {clip_id} → {split}/{cls_name} (누적 MADE:{made_count} MISS:{miss_count})")
                     idx += 1
                     break
-                if key == ord("s"):
+                if key in (ord("s"), ord("S")):
                     moved = skipped_dir / montage_path.name
                     shutil.move(str(montage_path), str(moved))
-                    history.append((moved, []))
+                    history.append((moved, [], None))
                     print(f"[{idx + 1}/{len(montages)}] {clip_id} → skipped")
                     idx += 1
                     break
-                if key == ord("u") and history:
-                    moved_src, created_files = history.pop()
+                if key in (ord("u"), ord("U")) and history:
+                    moved_src, created_files, prev_cls = history.pop()
                     for cf in created_files:
                         if cf.exists():
                             cf.unlink()
+                    if prev_cls == "made":
+                        made_count = max(0, made_count - 1)
+                    elif prev_cls == "miss":
+                        miss_count = max(0, miss_count - 1)
                     restored = args.unlabeled_dir / moved_src.name
                     if moved_src.exists():
                         shutil.move(str(moved_src), str(restored))
                     idx = max(0, idx - 1)
-                    print(f"[취소] {restored.name} 복원")
+                    print(f"[취소] {restored.name} 복원 (누적 MADE:{made_count} MISS:{miss_count})")
                     break
     finally:
         cv2.destroyAllWindows()
 
-    print("\n=== 라벨링 세션 종료 ===")
+    print(f"\n=== 라벨링 세션 종료 (원본 누적 MADE:{made_count} / MISS:{miss_count}) ===")
     return 0
 
 

@@ -14,23 +14,35 @@ Windows 데스크톱(**RTX 4070 Super 12GB**)과 MacBook 양쪽에서 사용하�
 자세한 가이드는 [`goal_classifier/README.md`](goal_classifier/README.md)를 참고하세요.
 
 ```powershell
-# 1. ml/videos/에 수집한 농구 슈팅 영상 배치 후 슛 후보 4×4 몽타주 자동 추출
+# 0. (선택) 공개 고정 카메라 농구 슈팅 영상 자동 수집 & 림 안정성 검증
+python ml/goal_classifier/collect_videos.py `
+  --out-dir ml/videos `
+  --weights ml/weights/arc45_yolo11n_960.pt `
+  --target-videos 8
+
+# 1. ml/videos/에 수집한 농구 슈팅 영상에서 슛 후보 4×4 몽타주 자동 추출 (2-Pass GPU)
 python ml/goal_classifier/extract_candidates.py `
   --videos-dir ml/videos `
   --weights ml/weights/arc45_yolo11n_960.pt `
-  --out-dir ml/datasets/arc45_goal_cls/unlabeled
+  --out-dir ml/datasets/arc45_goal_cls/unlabeled `
+  --device 0 --batch 16
 
 # 2. G(골) / M(노골) 1-Key 초고속 라벨링 (train/val 85:15 자동 분할 + 타일 미러 증강)
 python ml/goal_classifier/label_clips.py `
   --unlabeled-dir ml/datasets/arc45_goal_cls/unlabeled `
   --dataset-dir ml/datasets/arc45_goal_cls
 
-# 3. RTX 4070 Super로 YOLO11n-cls 학습
-python ml/goal_classifier/train_goal_cls.py `
-  --data ml/datasets/arc45_goal_cls `
-  --imgsz 384 --epochs 60 --batch 64 --device 0
+# 3. 영상 단위 균형 재분할 + 교차 영상 정적 배경 치환 (배경 지름길 제거)
+python ml/goal_classifier/rebalance_dataset.py `
+  --dataset-dir ml/datasets/arc45_goal_cls `
+  --target-per-class 480
 
-# 4. 최종 best.pt를 ml/weights/arc45_goal_cls.pt로 복사 후 GitHub Desktop으로 푸시
+# 4. RTX 4070 Super로 YOLO11n-cls 학습 및 정량 검증 (best.pt → ml/weights/arc45_goal_cls.pt 자동 복사)
+python ml/goal_classifier/train_goal_cls.py `
+  --model ml/weights/yolo11n-cls.pt `
+  --data ml/datasets/arc45_goal_cls `
+  --imgsz 384 --epochs 60 --batch 64 `
+  --freeze 5 --lr0 0.0003 --weight-decay 0.01 --dropout 0.35 --device 0
 ```
 
 ## Git 관리 규칙

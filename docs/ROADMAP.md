@@ -5,6 +5,8 @@
 - **최종 품질 기준**: 실제 농구 연습에 믿고 사용할 수 있는 **App Store 출시 수준**
 - **핵심 전략**: **하이브리드 물리 + AI 방식 (Option 1)** — 정확도 확보 및 객관적 검증 최우선
 
+> 📌 **현재 OS 간 작업 인수인계 (Windows → MacBook)**: 직전 완료 내역과 MacBook 즉시 실행 체크리스트는 [`docs/HANDOFF.md`](HANDOFF.md)를 참고하세요.
+
 ---
 
 ## 개발 환경 역할 분담
@@ -43,8 +45,9 @@
   2. **수평 속도 감속 패턴**: 림 통과 직후 그물 마찰로 $v_x$가 급감하는 시그니처 감지
   3. **림 하단 ROI 그물 흔들림 감지**: 20×20 고정 격자·앵커 안정화 + 회전 방향 대응 프레임 차분 에너지
   4. **원근 크기 비율 검증**: 림 폭(45cm) 대비 공 바운딩박스 직경(24cm, 정상 비율 ≈ 0.53)으로 림 앞/뒤 이탈 필터링
-- [ ] **2차 Rim-ROI 4×4 시공간 골/노골 분류기(`YOLO11n-cls`) 학습 및 탑재** *(Windows 다음 작업)*:
-  - `ml/goal_classifier/` 자동 후보 추출·`G/M` 1-Key 라벨러·학습 파이프라인 및 iOS `RimGoalClassifierService` 핫플러그 구현 완료 → Windows RTX 4070 Super에서 데이터 수집·학습 후 `Arc45GoalClassifier.mlpackage` 탑재 예정
+- [x] **2차 Rim-ROI 4×4 시공간 골/노골 분류기(`YOLO11n-cls`) Windows 1차 학습 완료**:
+  - 공개 고정 카메라 10개 영상(유효 259슛) 수집·라벨링 + 교차 영상 정적 배경 치환(`train` `480:480`, `val` `19:19`) + `freeze=5` 학습으로 **`ml/weights/arc45_goal_cls.pt` (3.04 MB) 생성** ([`docs/GOAL_CLASSIFIER_REPORT.md`](GOAL_CLASSIFIER_REPORT.md) — 미학습 `val` **Accuracy `0.8684`, Macro F1 `0.8683`, `miss` Recall `0.421 → 0.842`**)
+  - *MacBook 다음 작업*: `ml/export/export_coreml.py`로 `Arc45GoalClassifier.mlpackage` 변환 후 Xcode 프로젝트 탑재 및 실기기 검증
 - [ ] GT 테스트셋 기준 골 판정 **정확도 90%+ / F1-Score 0.90+** 목표
 
 ---
