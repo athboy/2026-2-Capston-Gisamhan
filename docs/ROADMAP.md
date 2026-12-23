@@ -28,20 +28,23 @@
 ### 1-2. 공·림 전용 AI 탐지기 + 추적기(Kalman) 교체
 - [x] Windows RTX 4070 Super에서 경량 객체 탐지 모델(YOLO11n 640px / 960px) 1차 학습 및 정량 비교 완료 ([`docs/YOLO_TRAINING_REPORT.md`](YOLO_TRAINING_REPORT.md) — Test mAP@50: 640px `0.932` / 960px `0.949`)
   - 탐지 클래스: `ball`, `rim` (직접 촬영 200~400장 추가 파인튜닝 예정)
-- [ ] Core ML(`.mlpackage`, FP16/INT8) 변환 후 iPhone Neural Engine 추론 속도 검증 (목표: 30~60fps 실시간 유지)
-- [ ] 기존 `VNDetectTrajectoriesRequest` 단독 의존 구조에서 **Core ML 공 탐지 + Kalman Filter 추적기** 파이프라인으로 전환 (`BallKalmanTracker` 구현 완료, 실시간 파이프라인 연동 예정)
+- [x] Core ML(`.mlpackage`, FP16 + NMS) 변환 및 iPhone 실기기 추론 속도 검증 완료 (`Arc45Detector640` / `Arc45Detector960`, 실기기 960px 평균 **`19.6ms / 51fps`**, 공 검출률 `93%`)
+- [x] 기존 `VNDetectTrajectoriesRequest` 단독 의존 구조에서 **Core ML 공·림 탐지(`Arc45ObjectDetector`) + `BallKalmanTracker` 추적기** 실시간 파이프라인으로 전면 전환 (림 상단 평면 자동 보정 · 림 구간 24프레임 가림 생존 적용)
 - [x] 기존 코드 정리: 중복 파일(`RimDetector.swift` vs `RimAutoDetector.swift`) 및 빈 파일(`Untitled.swift`) 정리
 
 ### 1-3. 입사각 정확도 개선 & 물리적 신뢰도 증명
 - [ ] 백보드/림 규격(림 지름 45cm, 백보드 내부 사각형 59×45cm) 기반 원근/기울기 보정 정밀화
-- [x] **중력가속도($g \approx 9.81\text{ m/s}^2$) 역산 검증** 구현: 궤적 곡률과 타임스탬프로 역산한 $g$ 값의 오차를 계산해 각 측정의 **물리 신뢰도(Physics Sanity Score)** 산출 (`ShotPhysics` + XCTest 6/6 통과)
+- [x] **중력가속도($g \approx 9.81\text{ m/s}^2$) 역산 검증** 구현: 궤적 곡률과 타임스탬프로 역산한 $g$ 값의 오차를 계산해 각 측정의 **물리 신뢰도(Physics Sanity Score)** 산출 (`ShotPhysics` + XCTest 12/12 통과, 실기기 영상 `g` 오차 `12.4%` 검증 통과 확인)
 - [ ] GT 영상 대비 앱 산출 입사각 **MAE ±2.0° 이내** 달성 및 벤치마크 리포트 기록
 
-### 1-4. 측면 촬영 골/노골 판정 고도화 (하이브리드 물리 + 시각 단서)
-- [ ] 단일 2D 좌표 통과 판정의 한계(림 앞/뒤 깊이 모호성) 해결을 위한 다중 단서 결합:
-  1. **수평 속도 감속 패턴**: 림 통과 직후 그물 마찰로 $v_x$가 급감하고 수직 낙하하는 시그니처 감지
-  2. **림 하단 ROI 그물 흔들림 감지**: 림 바로 아래 영역의 Optical Flow / 프레임 차분 에너지로 실제 그물 통과 여부 확인
-  3. **원근 크기 비율 검증**: 림 폭(45cm) 대비 공 바운딩박스 직경(24cm, 정상 비율 ≈ 0.53)으로 림 앞/뒤 이탈 필터링
+### 1-4. 측면 촬영 골/노골 판정 고도화 (하이브리드 물리 + 2차 AI 융합)
+- [x] 단일 2D 좌표 통과 판정의 한계(림 앞/뒤 깊이 모호성, 바닥 바운스, 림 맞고 골, 뱅크샷) 해결을 위한 다중 단서 구현 완료 (`HybridGoalClassifier` + `NetMotionAnalyzer`):
+  1. **다중 하강 통과 & 그물 중심 관통**: 바닥 바운스 구간 분리 + 림 맞고 튕겨 오른 뒤 2차 통과(Rim-In) 및 뱅크샷 실측점 교차 보간
+  2. **수평 속도 감속 패턴**: 림 통과 직후 그물 마찰로 $v_x$가 급감하는 시그니처 감지
+  3. **림 하단 ROI 그물 흔들림 감지**: 20×20 고정 격자·앵커 안정화 + 회전 방향 대응 프레임 차분 에너지
+  4. **원근 크기 비율 검증**: 림 폭(45cm) 대비 공 바운딩박스 직경(24cm, 정상 비율 ≈ 0.53)으로 림 앞/뒤 이탈 필터링
+- [ ] **2차 Rim-ROI 4×4 시공간 골/노골 분류기(`YOLO11n-cls`) 학습 및 탑재** *(Windows 다음 작업)*:
+  - `ml/goal_classifier/` 자동 후보 추출·`G/M` 1-Key 라벨러·학습 파이프라인 및 iOS `RimGoalClassifierService` 핫플러그 구현 완료 → Windows RTX 4070 Super에서 데이터 수집·학습 후 `Arc45GoalClassifier.mlpackage` 탑재 예정
 - [ ] GT 테스트셋 기준 골 판정 **정확도 90%+ / F1-Score 0.90+** 목표
 
 ---
@@ -50,7 +53,7 @@
 
 > 목표: SW페스티벌 심사·부스 시연에서 끊김 없이 기술력을 보여줄 수 있는 완성도 확보
 
-- [ ] **앨범 녹화 영상 분석 모드** UI 복구 및 새 AI 파이프라인 통합 (`ContentView` 연결)
+- [x] **앨범 녹화 영상 실시간 스트리밍 분석 모드** 구축 및 `LiveShotAnalyzer` 단일 파이프라인 통합 (`ContentView`, `VideoAnalysisView`, `VideoRealtimeStreamEngine`, 누적 슛 로그 + 640/960px 실시간 전환)
 - [ ] **원클릭 내장 데모 시연 모드**: 전시장에서 실제 골대 없이도 샘플 영상으로 실시간 분석 HUD 시연 가능
 - [ ] **슈팅 폼 분석(`PoseEstimator`) 고도화**: 손목 외 팔꿈치·어깨·무릎 관절 추출 → 릴리즈 높이·팔꿈치 각도와 입사각의 상관관계 표시
 - [ ] **개인화 목표 입사각(`ShotPhysics.dynamicEstimate`)** 적용: 슈터 거리·릴리즈 높이에 따른 맞춤형 이상적 입사각 제안 (고정 45°와 전환 가능)
@@ -67,7 +70,7 @@
 - [ ] **아키텍처 리팩토링 & 안정화**:
   - `LiveCameraView.swift`(927줄) 하위 컴포넌트로 분리
   - 세션 저장소 안정화(SwiftData 또는 구조화된 저장소 마이그레이션)
-  - 물리·보정·골 판정 단위 테스트 구축
+  - [x] 물리·추적·골 판정·Core ML 번들 로드 단위 테스트 12종 구축 (`BasketballShotAnalyzerTests`)
   - 온보딩 가이드, 권한 처리, 크래시/발열/배터리 최적화
 
 ---

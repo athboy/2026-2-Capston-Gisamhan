@@ -86,6 +86,7 @@ ml/videos/
 ml/weights/*.pt
 !ml/weights/arc45_yolo11n_640.pt
 !ml/weights/arc45_yolo11n_960.pt
+!ml/weights/arc45_goal_cls.pt
 ml/weights/*.onnx
 *.mp4
 *.mov

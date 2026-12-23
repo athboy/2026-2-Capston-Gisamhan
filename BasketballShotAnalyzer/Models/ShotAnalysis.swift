@@ -64,6 +64,12 @@ struct ShotAnalysisReport: Equatable, Sendable {
     let dynamicTargetAvailable: Bool
     /// ⭐ 추가: 골 여부 (궤적으로 추정한 값)
     var made: Bool = false
+    /// 중력가속도(g ≈ 9.81 m/s²) 역산 오차(%) 및 물리 타당성 통과 여부
+    var gravityErrorPercent: Double? = nil
+    var gravityValid: Bool? = nil
+    /// 하이브리드 골 판정 상세 근거 및 영상 내 발생 시점(초)
+    var goalDecision: HybridGoalDecision? = nil
+    var videoTimestampSeconds: Double? = nil
 
     var isPerfect: Bool {
         feedback == .perfect

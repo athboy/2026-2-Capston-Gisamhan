@@ -13,16 +13,18 @@
 
 * **실시간 카메라 슈팅 분석 (`LiveCameraView`)**
   * 가로 와이드 전체화면 뷰파인더에서 슈팅 궤적과 최고점(`SHOT ARC`), 입사각(`SHOT ANGLE`)을 실시간 오버레이로 표시합니다.
-* **온디바이스 AI 림·공 자동 탐지 (`RimAutoDetector` & `Vision`)**
-  * 실내 체육관과 야외 코트 데이터를 통합 학습한 Core ML 객체 탐지 모델(`RimDetector.mlmodel`)을 탑재하여 골대(Rim)와 빠르게 날아가는 농구공(Ball)을 실시간으로 인식합니다.
+* **온디바이스 AI 공·림 동시 탐지 (`Arc45ObjectDetector`)**
+  * 13,174장 실내·야외 데이터셋으로 학습한 YOLO11n Core ML 모델 2종(`Arc45Detector640.mlpackage` / `Arc45Detector960.mlpackage`, FP16 + NMS)을 탑재하여 `640px ↔ 960px` 실시간 전환 및 FPS/추론 지연시간(ms) 계측을 지원합니다. *(iPhone 실기기 `960px` 평균 `19.6ms / 51fps`, 공 검출률 `93%`)*
+* **앨범 영상 실시간 스트리밍 분석 (`VideoAnalysisView` & `VideoRealtimeStreamEngine`)**
+  * 사진첩 농구 영상을 1배속으로 재생하면서 라이브 카메라와 동일한 `LiveShotAnalyzer`로 궤적·입사각·중력($g$) 검증·골 판정 근거(`debugSummary`) 및 누적 슛 로그를 실시간 시연합니다.
 * **물리 기반 Kalman 공 추적기 (`BallKalmanTracker`)**
-  * 중력 가속도를 상태 전이에 반영한 2D Kalman Filter로 프레임 누락 구간을 보간하고, 튀는 오검출(Outlier)을 걸러 안정적인 궤적을 만듭니다.
-* **하이브리드 골/노골 판정 (`HybridGoalClassifier`)**
-  * 측면 촬영 시 2D 좌표만으로는 공이 림 앞/뒤 어디를 지나는지 알 수 없는 **깊이 모호성**을 여러 단서를 결합해 보완합니다.
-    1. 림 내경 통과 여부 및 림 튕김(Bounce-out) 감지
-    2. **원근 크기 비율 검증**: 공 지름(24cm) / 림 지름(45cm) ≈ 0.53 기준으로 림 앞/뒤 에어볼 필터링
-    3. **그물 감속 패턴**: 림 통과 직후 수평 속도(vx) 급감 시그니처 감지
-    4. **림 하단 ROI 그물 흔들림** 에너지 확인
+  * 중력 가속도를 상태 전이에 반영한 2D Kalman Filter로 비행 구간 누락 보간·이상치 제거는 물론, 림·백보드·그물 가림 구간(최대 24프레임)에서도 추적을 유지합니다.
+* **하이브리드 골/노골 판정 (`HybridGoalClassifier`, `NetMotionAnalyzer`, `RimGoalClassifierService`)**
+  * 측면 촬영 시 2D 좌표만으로는 구분하기 어려운 **깊이 모호성 · 림 맞고 골(Rim-In) · 뱅크샷**을 다중 단서로 판정하며, 향후 2차 Rim-ROI 시공간 AI 분류기(`Arc45GoalClassifier.mlpackage`)를 핫플러그 융합할 수 있습니다.
+    1. 다중 하강 통과(실측점 우선 보간) 및 바닥 바운스 분리 · 림 튕김 감지
+    2. **그물 중심 관통** 및 **원근 크기 비율 검증** (공 24cm / 림 45cm ≈ 0.53)
+    3. **그물 감속 패턴**: 초기 진입 속도 대비 그물 구간 수평 속도($v_x$) 급감 감지
+    4. **림 하단 ROI 그물 흔들림**: 20×20 고정 격자·회전 방향 대응 프레임 차분 에너지
 * **4단계 정밀 보정 및 촬영 셋업 가이드 (`CameraCalibration` & `ShootingGuide`)**
   * 기기 자이로·모션 센서(`MotionService`)를 연동해 좌우(Roll)·위아래(Pitch) 수평 상태를 실시간으로 체크합니다.
   * **림 지정 → 백보드 상단 → 백보드 하단 → 보정 확인 및 고정**의 4단계 보정 워크플로우와 수동 림 크기 조절 슬라이더를 지원합니다.
@@ -57,12 +59,13 @@ ARC 45는 알고리즘을 바꿀 때마다 **정량 지표로 전후를 비교**
 | 공·림 탐지 | mAP@50, 프레임별 검출률(Recall) | iPhone 실시간 30~60fps 유지 |
 | 골 판정 | Precision / Recall / F1-Score / Accuracy | **Accuracy 90%+ / F1 0.90+** |
 
-* **iOS 단위 테스트** (`BasketballShotAnalyzerTests/ShotAccuracyTests.swift`, XCTest)
+* **iOS 단위 테스트** (`BasketballShotAnalyzerTests/ShotAccuracyTests.swift`, XCTest **12/12 통과**)
   * 45°·50°(좌→우, 우→좌) 합성 궤적에서 입사각 및 중력가속도 복원
-  * Kalman 추적기의 누락 프레임 보간 및 이상치 제거
-  * 하이브리드 골 판정: 스위시 골 / 같은 2D 통과점을 가진 앞 에어볼 / 림 튕김 노골 구분
-* **Python 오프라인 벤치마크** (`ml/benchmark/`, unittest)
-  * GT 라벨링 도구 → 물리 계산(g 역산) → YOLO + Kalman + 하이브리드 판정 파이프라인 → 지표 자동 산출
+  * Kalman 추적기의 누락 프레임 보간, 이상치 제거, 림 구간 가림 생존
+  * Core ML(`640px`/`960px`) 번들 로드·전환, 림 상단 평면 보정, 회전 방향 그물 모션 ROI 검증
+  * 하이브리드 골 판정: 스위시 골 / 바닥 바운스 분리 / 림 맞고 골(Rim-In) / 뱅크샷 가림 / 앞 에어볼 / 림 튕김 노골 구분
+* **Python 오프라인 벤치마크 & 2차 골 분류기 테스트** (`ml/benchmark/` 10/10 + `ml/goal_classifier/` 3/3 = **13/13 통과**)
+  * GT 라벨링 도구 → 물리 계산(g 역산) → YOLO + Kalman + 하이브리드 판정 평가 + Rim-ROI 4×4 몽타주 규격 검증
 
 ---
 
@@ -70,8 +73,8 @@ ARC 45는 알고리즘을 바꿀 때마다 **정량 지표로 전후를 비교**
 
 | Phase | 내용 | 상태 |
 | :--- | :--- | :--- |
-| **1. 검증 기반 & 정확도** | GT 벤치마크, YOLO 공·림 탐지, Kalman 추적, g 역산 검증, 하이브리드 골 판정 | 🔨 **진행 중** — 코드·스크립트·단위 테스트 기반 구축 완료, GT 영상 수집·모델 학습·목표 지표 달성 예정 |
-| 2. 분석 기능 확장 & 시연 안정화 | 앨범 영상 분석 복구, 내장 데모 모드, 슈팅 폼 분석, 개인화 목표 입사각 | ⏳ 예정 |
+| **1. 검증 기반 & 정확도** | GT 벤치마크, YOLO11n(640/960) Core ML 실시간 통합, Kalman 추적, g 역산 검증, 하이브리드 + 2차 AI 골 판정 | 🔨 **진행 중** — 1차 YOLO11n 실기기 51fps 검증·하이브리드 패치 완료, **Windows에서 2차 Rim-ROI 골/노골 분류기(`ml/goal_classifier/`) 학습 예정** |
+| **2. 분석 기능 확장 & 시연 안정화** | 앨범 영상 실시간 스트리밍 분석, 내장 데모 모드, 슈팅 폼 분석, 개인화 목표 입사각 | 🔨 **진행 중** — 앨범 영상 실시간 스트리밍 분석 모드(`VideoAnalysisView`) 완료 |
 | 3. 실전 코칭 UX | TTS 음성 코칭, 슛 리플레이, 장기 성장 대시보드, 리팩토링 | ⏳ 예정 |
 | 4. 출시 & 페스티벌 패키징 | TestFlight, App Store 출시, SW페스티벌 제출 자료 | ⏳ 예정 |
 
@@ -87,11 +90,13 @@ ARC 45는 알고리즘을 바꿀 때마다 **정량 지표로 전후를 비교**
 ├── BasketballShotAnalyzer.xcodeproj/  # Xcode 프로젝트
 ├── BasketballShotAnalyzerTests/       # XCTest 단위 테스트 (물리·추적기·골 판정)
 ├── ml/                                # AI 학습·벤치마크 (Windows GPU 중심 / 크로스 플랫폼)
-│   ├── train/                         # YOLO11 공·림 탐지 모델 학습 (dataset.yaml, DATASET_GUIDE.md)
+│   ├── train/                         # 1차 YOLO11n 공·림 탐지 학습 (prepare_dataset.py, train_yolo.py)
+│   ├── goal_classifier/               # 2차 Rim-ROI 4×4 골/노골 분류기 추출·라벨링·학습 (YOLO11n-cls)
 │   ├── benchmark/                     # GT 라벨링, g 역산 물리 검증, 입사각·골 판정 평가 (CAPTURE_GUIDE.md)
 │   └── export/                        # .pt → Core ML(.mlpackage) 변환·양자화 (MacBook 권장)
 ├── docs/
-│   └── ROADMAP.md                     # 디벨롭 로드맵
+│   ├── ROADMAP.md                     # 디벨롭 로드맵
+│   └── YOLO_TRAINING_REPORT.md        # YOLO11n 640px vs 960px 학습·실기기 비교 리포트
 ├── RimDetector.mlproj/                # Create ML 림 탐지 프로젝트
 └── AGENTS.md                          # 에이전트 협업 및 코딩 규칙서
 ```
@@ -114,32 +119,39 @@ BasketballShotAnalyzer (ARC 45)
 │   ├── Tuning.swift                      # 탐지 및 분석 세부 파라미터 모델
 │   └── VideoTransferable.swift           # 영상 데이터 로드 모델
 ├── Services
-│   ├── LiveCameraService.swift           # AVFoundation 실시간 카메라 세션 관리
-│   ├── RimAutoDetector.swift             # Core ML 기반 림 자동 탐지 서비스
-│   ├── BallKalmanTracker.swift           # 중력 반영 2D Kalman Filter 공 추적기
-│   ├── HybridGoalClassifier.swift        # 다중 단서 하이브리드 골/노골 판정기
-│   ├── TrajectoryEstimator.swift         # 농구공 궤적 포인트 추적 및 필터링
+│   ├── LiveCameraService.swift           # AVFoundation 1080p 60fps 실시간 카메라 세션 관리
+│   ├── Arc45ObjectDetector.swift         # YOLO11n(640/960) Core ML 공·림 동시 탐지 및 림 상단 평면 보정
+│   ├── BallKalmanTracker.swift           # 중력 반영 2D Kalman Filter 공 추적기 (림 구간 가림 생존)
+│   ├── NetMotionAnalyzer.swift           # 20×20 고정 격자 · 회전 대응 그물 ROI 프레임 차분 분석기
+│   ├── HybridGoalClassifier.swift        # 다중 통과 · 5대 물리/시각 단서 · 2차 AI 융합 골/노골 판정기
+│   ├── RimGoalClassifierService.swift    # 2차 Rim-ROI 4×4 Core ML 골 분류기 핫플러그 서비스
+│   ├── LiveShotAnalyzer.swift            # 실시간 카메라 & 영상 스트리밍 공용 프레임 파이프라인
+│   ├── ShotAnalysisService.swift         # AVPlayerItemVideoOutput 60Hz 실시간 영상 스트리밍 엔진
+│   ├── ShotPhysics.swift                 # 포물선 피팅, 입사각, 중력가속도(g) 역산 물리 연산
+│   ├── RimAutoDetector.swift             # 레거시 Create ML 림 탐지 서비스
+│   ├── TrajectoryEstimator.swift         # 궤적 탐지 설정 모델
 │   ├── PoseEstimator.swift               # Vision 기반 슈터 손목·릴리즈 포즈 추정
-│   ├── LiveShotAnalyzer.swift            # 실시간 프레임 파이프라인 및 슛 판정
-│   ├── ShotAnalysisService.swift         # 녹화 영상 프레임 분석 서비스
-│   ├── ShotPhysics.swift                 # 포물선 피팅, 입사각, 중력가속도 역산 물리 연산
 │   ├── MotionService.swift               # Core Motion 기반 기기 롤·피치 기울기 측정
-│   ├── VideoAssetInfo.swift              # 비디오 에셋 메타데이터 추출
+│   ├── VideoAssetInfo.swift              # 비디오 에셋 메타데이터·회전 방향 추출
 │   └── VideoFrameReader.swift            # 비디오 프레임 디코딩
 ├── ViewModels
 │   ├── LiveShotViewModel.swift           # 실시간 카메라 분석 상태 및 보정 로직 관리
-│   └── ShotAnalysisViewModel.swift       # 앨범 영상 분석 상태 관리
+│   └── ShotAnalysisViewModel.swift       # 앨범 영상 실시간 스트리밍 분석 및 누적 로그 상태 관리
 ├── Views
 │   ├── ContentView.swift                 # ARC 45 가로 전용 와이드 홈 화면
 │   ├── LiveCameraView.swift              # 실시간 카메라 뷰파인더 및 사이드 HUD
+│   ├── VideoAnalysisView.swift           # 앨범 영상 실시간 스트리밍 분석 · 640/960 비교 · 누적 로그 화면
+│   ├── DetectorTelemetryBadge.swift      # 실시간 모델 전환(640↔960) · FPS · 추론 ms · g 오차 배지
 │   ├── HUDTheme.swift                    # 공통 다크 스포츠 테마, 링 게이지, 미니맵 컴포넌트
 │   ├── HistoryView.swift                 # 슈팅 세션 기록 조회 화면
 │   ├── SettingsView.swift                # 분석 파라미터 튜닝 설정 화면
 │   ├── AnalysisResultCard.swift          # 슈팅 분석 상세 결과 카드 UI
-│   └── VideoPreview.swift                # 비디오 플레이어 및 궤적 프리뷰
+│   └── VideoPreview.swift                # 비디오 플레이어 · 실시간 궤적 · 포물선 HUD 오버레이
 └── Resources
     ├── Assets.xcassets                   # 앱 아이콘 및 컬러 에셋
-    └── RimDetector.mlmodel               # 실내외 림(Rim) 및 공(Ball) 탐지 Core ML 모델
+    ├── Arc45Detector640.mlpackage        # YOLO11n 640px FP16 Core ML 공·림 탐지 모델
+    ├── Arc45Detector960.mlpackage        # YOLO11n 960px FP16 Core ML 공·림 탐지 모델
+    └── RimDetector.mlmodel               # 레거시 Create ML 림 탐지 모델
 ```
 
 ---

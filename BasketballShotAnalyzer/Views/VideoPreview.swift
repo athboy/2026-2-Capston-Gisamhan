@@ -5,7 +5,8 @@ struct VideoPreview: View {
     let player: AVPlayer
     let videoSize: CGSize
     @Binding var rim: RimCalibration?
-    let path: TrajectoryPath?
+    let liveBallPoints: [NormalizedPoint]
+    let activeShot: ShotAnalysisReport?
     @Binding var isSelectingRim: Bool
 
     @State private var startRimCenter: NormalizedPoint?
@@ -22,18 +23,29 @@ struct VideoPreview: View {
                     .position(x: fittedRect.midX, y: fittedRect.midY)
                     .allowsHitTesting(!isSelectingRim)
 
-                if let path {
-                    TrajectoryOverlay(path: path, videoRect: fittedRect)
+                // 실시간 공중 비행 궤적 (주황색)
+                if liveBallPoints.count >= 2 {
+                    LiveTrailOverlay(points: liveBallPoints, videoRect: fittedRect)
+                        .allowsHitTesting(false)
+                }
+
+                // 슛 확정 포물선 및 HUD 태그 (다음 슛이 시작되기 전까지 유지)
+                if let shot = activeShot {
+                    TrajectoryOverlay(path: shot.path, videoRect: fittedRect)
+                        .allowsHitTesting(false)
+                    ShotTagsOverlay(shot: shot, rim: rim, videoRect: fittedRect)
+                        .allowsHitTesting(false)
                 }
 
                 if let rim {
                     RimOverlay(rim: rim, videoRect: fittedRect)
+                        .allowsHitTesting(false)
                 }
 
                 if isSelectingRim {
                     Color.black.opacity(0.2)
                         .allowsHitTesting(false)
-                        
+
                     Color.white.opacity(0.001)
                         .gesture(
                             SimultaneousGesture(
@@ -54,7 +66,7 @@ struct VideoPreview: View {
                                         if startRimWidth == nil { startRimWidth = rim?.widthFraction }
                                         guard let startWidth = startRimWidth else { return }
                                         if var currentRim = rim {
-                                            currentRim.widthFraction = min(max(startWidth * value, 0.02), 0.3)
+                                            currentRim.widthFraction = min(max(startWidth * value, 0.02), 0.20)
                                             rim = currentRim
                                         }
                                     }
@@ -81,12 +93,12 @@ struct VideoPreview: View {
                             Text("림 위치 지정")
                                 .font(.headline)
                         }
-                        Text("화면을 탭하여 림을 즉시 이동하거나\n한 손가락 드래그, 두 손가락 확대로 미세조정하세요.")
+                        Text("화면을 탭하여 철제 림 중심을 지정하거나\n드래그·핀치로 미세조정하세요.")
                             .font(.caption)
                             .foregroundStyle(.white.opacity(0.8))
                     }
                     .padding(12)
-                    .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 12))
+                    .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 12))
                     .foregroundStyle(.white)
                     .padding(16)
                     .allowsHitTesting(false)
@@ -103,13 +115,32 @@ private struct RimOverlay: View {
 
     var body: some View {
         Capsule()
-            .stroke(.cyan, style: StrokeStyle(lineWidth: 3, dash: [7, 4]))
-            .frame(width: videoRect.width * rim.widthFraction, height: 13)
+            .stroke(HUD.cyan, style: StrokeStyle(lineWidth: 2.5, dash: [6, 4]))
+            .frame(width: max(videoRect.width * rim.widthFraction, 18), height: 10)
             .position(
                 x: videoRect.minX + videoRect.width * rim.center.x,
                 y: videoRect.minY + videoRect.height * (1 - rim.center.y)
             )
-            .shadow(color: .cyan.opacity(0.8), radius: 5)
+            .shadow(color: HUD.cyan.opacity(0.8), radius: 5)
+    }
+}
+
+private struct LiveTrailOverlay: View {
+    let points: [NormalizedPoint]
+    let videoRect: CGRect
+
+    var body: some View {
+        Path { drawing in
+            for (i, point) in points.enumerated() {
+                let pt = CGPoint(
+                    x: videoRect.minX + point.x * videoRect.width,
+                    y: videoRect.minY + (1 - point.y) * videoRect.height
+                )
+                if i == 0 { drawing.move(to: pt) } else { drawing.addLine(to: pt) }
+            }
+        }
+        .stroke(HUD.orange, style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
+        .shadow(color: HUD.orange.opacity(0.8), radius: 4)
     }
 }
 
@@ -125,8 +156,8 @@ private struct TrajectoryOverlay: View {
                 drawing.addLine(to: displayPoint(for: point))
             }
         }
-        .stroke(.orange, style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
-        .shadow(color: .orange.opacity(0.8), radius: 4)
+        .stroke(HUD.gold, style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round))
+        .shadow(color: HUD.gold.opacity(0.7), radius: 5)
     }
 
     private func displayPoint(for point: NormalizedPoint) -> CGPoint {
@@ -134,5 +165,39 @@ private struct TrajectoryOverlay: View {
             x: videoRect.minX + point.x * videoRect.width,
             y: videoRect.minY + (1 - point.y) * videoRect.height
         )
+    }
+}
+
+private struct ShotTagsOverlay: View {
+    let shot: ShotAnalysisReport
+    let rim: RimCalibration?
+    let videoRect: CGRect
+
+    private func clamped(_ value: CGFloat, _ low: CGFloat, _ high: CGFloat) -> CGFloat {
+        min(max(value, low), max(low, high))
+    }
+
+    var body: some View {
+        let minX = videoRect.minX + 76
+        let maxX = videoRect.maxX - 76
+        let minY = videoRect.minY + 24
+        let maxY = videoRect.maxY - 24
+
+        ZStack {
+            if let peak = shot.path.points.max(by: { $0.y < $1.y }) {
+                HUDTag(text: "SHOT ARC")
+                    .position(
+                        x: clamped(videoRect.minX + videoRect.width * peak.x, minX, maxX),
+                        y: clamped(videoRect.minY + videoRect.height * (1 - peak.y) - 20, minY, maxY)
+                    )
+            }
+            if let rim {
+                HUDTag(text: String(format: "%.1f° · %@", shot.measuredEntryAngle, shot.made ? "GOAL" : "MISS"))
+                    .position(
+                        x: clamped(videoRect.minX + videoRect.width * rim.center.x, minX, maxX),
+                        y: clamped(videoRect.minY + videoRect.height * (1 - rim.center.y) + 26, minY, maxY)
+                    )
+            }
+        }
     }
 }

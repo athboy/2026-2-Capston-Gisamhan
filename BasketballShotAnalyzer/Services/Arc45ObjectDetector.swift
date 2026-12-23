@@ -1,6 +1,8 @@
 import CoreML
 import CoreMedia
+import CoreVideo
 import Foundation
+import ImageIO
 import Vision
 
 /// iPhone 실기기 60fps 실측 및 정확도 선택용 YOLO11n Core ML 모델 변형.
@@ -98,6 +100,20 @@ final class Arc45ObjectDetector: @unchecked Sendable {
 
     /// 단일 카메라 프레임에서 공과 림을 동시 탐지하고 추론 시간(ms)을 측정한다.
     func detect(in sampleBuffer: CMSampleBuffer) -> FrameDetections? {
+        let handler = VNImageRequestHandler(cmSampleBuffer: sampleBuffer, orientation: .up)
+        return runDetection(with: handler)
+    }
+
+    /// 녹화 영상(`CVPixelBuffer`)에서 회전 방향을 반영해 공과 림을 동시 탐지한다.
+    func detect(
+        in pixelBuffer: CVPixelBuffer,
+        orientation: CGImagePropertyOrientation = .up
+    ) -> FrameDetections? {
+        let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: orientation)
+        return runDetection(with: handler)
+    }
+
+    private func runDetection(with handler: VNImageRequestHandler) -> FrameDetections? {
         lock.lock()
         let currentVariant = activeVariant
         let request = requests[currentVariant]
@@ -106,7 +122,6 @@ final class Arc45ObjectDetector: @unchecked Sendable {
         guard let request else { return nil }
 
         let start = CFAbsoluteTimeGetCurrent()
-        let handler = VNImageRequestHandler(cmSampleBuffer: sampleBuffer, orientation: .up)
         guard (try? handler.perform([request])) != nil else { return nil }
         let elapsedMs = (CFAbsoluteTimeGetCurrent() - start) * 1000.0
 
@@ -131,25 +146,42 @@ final class Arc45ObjectDetector: @unchecked Sendable {
                 )
             } else if label == "rim" || label == "basketball rim" {
                 guard obs.confidence >= minRimConfidence else { continue }
-                if bestRimObs == nil || obs.confidence > bestRimObs!.confidence {
+                let score = Double(obs.confidence) * Double(max(obs.boundingBox.width, 0.01))
+                let bestScore = bestRimObs.map {
+                    Double($0.confidence) * Double(max($0.boundingBox.width, 0.01))
+                } ?? -1.0
+                if score > bestScore {
                     bestRimObs = obs
                 }
             }
         }
 
-        let bestRim: RimCalibration? = bestRimObs.map { obs in
-            let box = obs.boundingBox
-            return RimCalibration(
-                center: NormalizedPoint(x: box.midX, y: box.midY),
-                widthFraction: box.width
-            )
-        }
+        let bestRim: RimCalibration? = bestRimObs.map { Self.rimCalibration(from: $0.boundingBox) }
 
         return FrameDetections(
             balls: balls,
             bestRim: bestRim,
             inferenceMs: elapsedMs,
             variant: currentVariant
+        )
+    }
+
+    /// YOLO `rim` 바운딩박스(Vision 좌하단 원점)를 실제 철제 림 평면 중심(`RimCalibration`)으로 변환한다.
+    ///
+    /// - Roboflow 학습 데이터셋의 `rim` 박스는 철제 링 + 아래 그물 전체를 포함하는 경우가 많다.
+    /// - 세로가 가로 대비 충분히 긴 박스(`height > width * 0.65`)는 그물 포함 박스로 판단해
+    ///   박스 상단부(`maxY - topOffset`)를 실제 철제 림 평면 높이로 보정한다.
+    static func rimCalibration(from box: CGRect) -> RimCalibration {
+        let rimY: CGFloat
+        if box.height > box.width * 0.65 {
+            let topOffset = min(box.height * 0.16, box.width * 0.28)
+            rimY = box.maxY - topOffset
+        } else {
+            rimY = box.midY
+        }
+        return RimCalibration(
+            center: NormalizedPoint.clamped(x: box.midX, y: rimY),
+            widthFraction: box.width
         )
     }
 

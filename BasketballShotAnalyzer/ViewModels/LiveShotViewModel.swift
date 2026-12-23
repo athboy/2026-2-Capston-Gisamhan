@@ -96,7 +96,14 @@ final class LiveShotViewModel: ObservableObject {
             Task { @MainActor in self?.rim = rim }
         }
         analyzer.onBall = { [weak self] points in
-            Task { @MainActor in self?.ballPoints = points }
+            Task { @MainActor in
+                guard let self else { return }
+                self.ballPoints = points
+                // 새 공중 슈팅 궤적이 시작되면 이전 슛 포물선을 지우고 새 궤적에 집중한다.
+                if points.count >= 4, self.lastShot != nil {
+                    self.lastShot = nil
+                }
+            }
         }
         analyzer.onShot = { [weak self] report in
             Task { @MainActor in self?.receive(report) }
@@ -350,10 +357,7 @@ final class LiveShotViewModel: ObservableObject {
             )
         )
         saveSession()
+        // 다음 슛이 시작되기 전까지 직전 슛의 포물선과 결과를 유지한다.
         lastShot = report
-        Task {
-            try? await Task.sleep(for: .seconds(4))
-            if lastShot == report { lastShot = nil }
-        }
     }
 }

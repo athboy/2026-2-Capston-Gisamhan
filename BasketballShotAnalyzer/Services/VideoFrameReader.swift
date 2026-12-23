@@ -4,7 +4,11 @@ import CoreVideo
 final class VideoFrameReader {
     typealias FrameHandler = (_ pixelBuffer: CVPixelBuffer, _ presentationTime: CMTime, _ progress: Double) throws -> Void
 
-    func readFrames(from video: VideoAssetInfo, onFrame: FrameHandler) async throws {
+    func readFrames(
+        from video: VideoAssetInfo,
+        maximumAnalysisFPS: Double = 60.0,
+        onFrame: FrameHandler
+    ) async throws {
         let asset = AVURLAsset(url: video.url)
         let tracks = try await asset.loadTracks(withMediaType: .video)
         guard let track = tracks.first else {
@@ -33,8 +37,7 @@ final class VideoFrameReader {
         }
 
         var lastAcceptedTime = CMTime.invalid
-        let maximumAnalysisFPS = 30.0
-        let minimumSpacing = 1.0 / maximumAnalysisFPS
+        let minimumSpacing = 1.0 / max(maximumAnalysisFPS, 1.0)
 
         while reader.status == .reading, let sampleBuffer = output.copyNextSampleBuffer() {
             let presentationTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)

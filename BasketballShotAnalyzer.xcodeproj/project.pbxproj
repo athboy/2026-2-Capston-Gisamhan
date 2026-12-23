@@ -47,6 +47,8 @@
 		A00000000000000000000022 /* DetectorTelemetryBadge.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000123 /* DetectorTelemetryBadge.swift */; };
 		A00000000000000000000023 /* Arc45Detector640.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000124 /* Arc45Detector640.mlpackage */; };
 		A00000000000000000000024 /* Arc45Detector960.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000125 /* Arc45Detector960.mlpackage */; };
+		A00000000000000000000025 /* VideoAnalysisView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000126 /* VideoAnalysisView.swift */; };
+		A00000000000000000000026 /* RimGoalClassifierService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000127 /* RimGoalClassifierService.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -103,6 +105,8 @@
 		A00000000000000000000123 /* DetectorTelemetryBadge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DetectorTelemetryBadge.swift; sourceTree = "<group>"; };
 		A00000000000000000000124 /* Arc45Detector640.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = Arc45Detector640.mlpackage; sourceTree = "<group>"; };
 		A00000000000000000000125 /* Arc45Detector960.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = Arc45Detector960.mlpackage; sourceTree = "<group>"; };
+		A00000000000000000000126 /* VideoAnalysisView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoAnalysisView.swift; sourceTree = "<group>"; };
+		A00000000000000000000127 /* RimGoalClassifierService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RimGoalClassifierService.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -197,6 +201,7 @@
 				A00000000000000000000118 /* HybridGoalClassifier.swift */,
 				A00000000000000000000121 /* Arc45ObjectDetector.swift */,
 				A00000000000000000000122 /* NetMotionAnalyzer.swift */,
+				A00000000000000000000127 /* RimGoalClassifierService.swift */,
 			);
 			path = Services;
 			sourceTree = "<group>";
@@ -221,6 +226,7 @@
 				F6D03A473086EC770086D8E8 /* HistoryView.swift */,
 				F6D03A493086EC8F0086D8E8 /* SettingsView.swift */,
 				A00000000000000000000123 /* DetectorTelemetryBadge.swift */,
+				A00000000000000000000126 /* VideoAnalysisView.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -374,6 +380,8 @@
 				A00000000000000000000022 /* DetectorTelemetryBadge.swift in Sources */,
 				A00000000000000000000023 /* Arc45Detector640.mlpackage in Sources */,
 				A00000000000000000000024 /* Arc45Detector960.mlpackage in Sources */,
+				A00000000000000000000025 /* VideoAnalysisView.swift in Sources */,
+				A00000000000000000000026 /* RimGoalClassifierService.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -437,6 +445,7 @@
 				INFOPLIST_FILE = BasketballShotAnalyzer/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "ARC 45";
 				INFOPLIST_KEY_NSCameraUsageDescription = "슛 영상을 실시간으로 분석하기 위해 카메라가 필요합니다";
+				INFOPLIST_KEY_UIRequiresFullScreen = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationLandscapeLeft;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
@@ -466,6 +475,7 @@
 				INFOPLIST_FILE = BasketballShotAnalyzer/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = "ARC 45";
 				INFOPLIST_KEY_NSCameraUsageDescription = "슛 영상을 실시간으로 분석하기 위해 카메라가 필요합니다";
+				INFOPLIST_KEY_UIRequiresFullScreen = YES;
 				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
 				INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationLandscapeLeft;
 				IPHONEOS_DEPLOYMENT_TARGET = 18.0;

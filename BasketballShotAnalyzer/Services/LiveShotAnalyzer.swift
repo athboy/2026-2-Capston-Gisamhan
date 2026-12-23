@@ -2,11 +2,12 @@ import CoreGraphics
 import CoreMedia
 import CoreVideo
 import Foundation
+import ImageIO
 
 /// YOLO11n Core ML (`ball` + `rim`) + 물리 Kalman 추적기 + 중력 역산 검증 + 하이브리드 골 판정 실시간 파이프라인.
 ///
 /// - 좌표계: Vision 정규화 좌표계(0~1, 좌하단 원점, y 위로 증가)를 일관되게 사용한다.
-/// - 모든 프레임 처리는 `LiveCameraService`의 백그라운드 직렬 큐에서 수행된다.
+/// - 실시간 카메라(`CMSampleBuffer`)와 녹화 영상 스트리밍(`CVPixelBuffer`) 모두 동일한 `process(pixelBuffer:time:orientation:)` 경로를 공유한다.
 final class LiveShotAnalyzer: @unchecked Sendable {
     var onRim: (@Sendable (RimCalibration) -> Void)?
     var onBall: (@Sendable ([NormalizedPoint]) -> Void)?
@@ -14,6 +15,8 @@ final class LiveShotAnalyzer: @unchecked Sendable {
     var onTelemetry: (@Sendable (DetectorTelemetry) -> Void)?
 
     private let detector = Arc45ObjectDetector(initialVariant: .fast640)
+    private let goalMLClassifier = RimGoalClassifierService()
+    private let minimumShotIntervalOverride: Double?
     private var tracker: BallKalmanTracker?
     private var netMotion = NetMotionAnalyzer()
 
@@ -40,8 +43,16 @@ final class LiveShotAnalyzer: @unchecked Sendable {
     var hasModel: Bool { detector.isLoaded }
     var activeVariant: Arc45ModelVariant { detector.variant }
 
-    init(configuration: TrajectoryDetectionConfiguration = .init()) {
+    private var effectiveCooldown: Double {
+        minimumShotIntervalOverride ?? Tuning.shotCooldown
+    }
+
+    init(
+        configuration: TrajectoryDetectionConfiguration = .init(),
+        minimumShotIntervalOverride: Double? = nil
+    ) {
         _ = configuration
+        self.minimumShotIntervalOverride = minimumShotIntervalOverride
     }
 
     // MARK: - 모델 전환 (640px ↔ 960px)
@@ -58,7 +69,7 @@ final class LiveShotAnalyzer: @unchecked Sendable {
         return switched
     }
 
-    // MARK: - 림 / 보정 상태
+    // MARK: - 림 / 보정 / 세션 상태
 
     func setManualRim(_ rim: RimCalibration?) {
         lock.lock(); defer { lock.unlock() }
@@ -95,35 +106,87 @@ final class LiveShotAnalyzer: @unchecked Sendable {
         resetTracking()
     }
 
+    /// 영상 처음부터 다시 재생하거나 세션을 초기화할 때 호출한다.
+    func resetSession(keepManualRim: Bool = true) {
+        lock.lock()
+        if !keepManualRim || !manualRim {
+            _rim = nil
+            manualRim = false
+        }
+        lock.unlock()
+
+        frameCount = 0
+        lastWidth = 0
+        lastHeight = 0
+        lastShotTime = -10.0
+        lastBallTime = 0.0
+        smoothedInferenceMs = 0
+        fpsWindowStartTime = 0
+        fpsWindowFrames = 0
+        effectiveFPS = 0
+        lastGravityErrorPercent = nil
+        lastGravityValid = nil
+        resetTracking()
+        emitTelemetry()
+    }
+
     private func resetTracking() {
         tracker?.reset()
         tracker = nil
         netMotion.reset()
+        goalMLClassifier.resetBuffer()
         if trailVisible {
             trailVisible = false
             onBall?([])
         }
     }
 
-    // MARK: - 프레임 처리 (카메라 직렬 큐에서 호출)
+    // MARK: - 프레임 처리 (실시간 카메라 & 영상 스트리밍 공용)
 
     func process(_ sampleBuffer: CMSampleBuffer) {
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        frameCount += 1
         let time = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).seconds
-        let width = CVPixelBufferGetWidth(pixelBuffer)
-        let height = CVPixelBufferGetHeight(pixelBuffer)
-        guard width > 0, height > 0 else { return }
-        let ratio = CGFloat(height) / CGFloat(width)
+        guard time.isFinite else { return }
+        process(pixelBuffer: pixelBuffer, time: time, orientation: .up)
+    }
 
-        if width != lastWidth || height != lastHeight {
-            lastWidth = width
-            lastHeight = height
+    func process(
+        pixelBuffer: CVPixelBuffer,
+        time: Double,
+        orientation: CGImagePropertyOrientation = .up
+    ) {
+        guard time.isFinite else { return }
+        frameCount += 1
+
+        // 영상 되감기(처음부터 다시 재생) 감지 시 추적·쿨다운 상태 초기화
+        if time < lastBallTime - 0.25 {
+            resetTracking()
+            lastShotTime = -10.0
+            lastBallTime = time
+            fpsWindowStartTime = 0
+            fpsWindowFrames = 0
+        }
+
+        let rawW = CVPixelBufferGetWidth(pixelBuffer)
+        let rawH = CVPixelBufferGetHeight(pixelBuffer)
+        guard rawW > 0, rawH > 0 else { return }
+
+        let rotated90 = (
+            orientation == .left || orientation == .right
+            || orientation == .leftMirrored || orientation == .rightMirrored
+        )
+        let displayW = rotated90 ? rawH : rawW
+        let displayH = rotated90 ? rawW : rawH
+        let ratio = CGFloat(displayH) / CGFloat(displayW)
+
+        if displayW != lastWidth || displayH != lastHeight {
+            lastWidth = displayW
+            lastHeight = displayH
             resetTracking()
             return
         }
 
-        guard let detections = detector.detect(in: sampleBuffer) else {
+        guard let detections = detector.detect(in: pixelBuffer, orientation: orientation) else {
             if frameCount % 30 == 1 { emitTelemetry() }
             return
         }
@@ -136,7 +199,6 @@ final class LiveShotAnalyzer: @unchecked Sendable {
         }
 
         guard let rim = currentRim else {
-            // 림 확정 전에도 공 검출 위치는 점으로 표시해 실기기 테스트 피드백 제공
             if let bestBall = detections.balls.max(by: { $0.confidence < $1.confidence }) {
                 trailVisible = true
                 lastBallTime = time
@@ -148,8 +210,9 @@ final class LiveShotAnalyzer: @unchecked Sendable {
             return
         }
 
-        // 2) 림 하단 그물 ROI 프레임 차분 에너지 갱신
-        netMotion.update(frameIndex: frameCount, pixelBuffer: pixelBuffer, rim: rim)
+        // 2) 림 하단 그물 ROI 프레임 차분 에너지 및 2차 AI용 림 패치 링 버퍼 갱신
+        netMotion.update(frameIndex: frameCount, pixelBuffer: pixelBuffer, rim: rim, orientation: orientation)
+        goalMLClassifier.recordFrame(time: time, pixelBuffer: pixelBuffer, rim: rim, orientation: orientation)
 
         // 3) 중력 기반 Kalman 추적기 갱신
         if tracker == nil {
@@ -159,28 +222,29 @@ final class LiveShotAnalyzer: @unchecked Sendable {
         let previousCount = tracker?.history.count ?? 0
         let updated = tracker?.update(frameIndex: frameCount, time: time, detections: detections.balls)
 
-        if let updated {
+        if updated != nil {
             lastBallTime = time
-            if let history = tracker?.history, history.count >= 2 {
+            let history = tracker?.history ?? []
+
+            // 쿨다운 중이거나 바닥 드리블/굴러감 노이즈는 실시간 궤적 선으로 그리지 않는다.
+            if time - lastShotTime > effectiveCooldown,
+               isLikelyAirborneShot(history: history, rim: rim) {
                 trailVisible = true
                 onBall?(history.map(\.point))
             }
 
-            // 공이 림 아래로 충분히 내려간 경우, 추적 끊김을 기다리지 않고 즉시 슛 확정
-            if shouldFinalizeEarly(history: tracker?.history ?? [], rim: rim, now: time) {
-                let finishedTrack = tracker?.history ?? []
+            // 공이 그물 하단까지 통과한 즉시 슛을 확정해 바닥 바운스 유입을 방지하고 즉각 피드백을 띄운다.
+            if shouldFinalizeEarly(history: history, rim: rim, now: time) {
                 tracker?.reset()
-                evaluateAndEmitShot(track: finishedTrack, rim: rim, heightToWidthRatio: ratio, now: time)
+                evaluateAndEmitShot(track: history, rim: rim, heightToWidthRatio: ratio, now: time)
             }
-            _ = updated
         } else {
-            // 추적 종료(4프레임 이상 누락): 누적 궤적이 충분하면 슛 평가
             if previousCount >= 5, let finishedTrack = tracker?.history {
                 evaluateAndEmitShot(track: finishedTrack, rim: rim, heightToWidthRatio: ratio, now: time)
             }
             tracker?.reset()
 
-            if trailVisible, time - lastBallTime > 0.5 {
+            if trailVisible, time - lastBallTime > 0.45 {
                 trailVisible = false
                 onBall?([])
             }
@@ -215,12 +279,21 @@ final class LiveShotAnalyzer: @unchecked Sendable {
 
     // MARK: - 슛 확정 & 물리·골 판정
 
+    /// 바닥에서 굴러가는 공이 아닌 공중 슈팅 궤적 후보인지 판별한다.
+    private func isLikelyAirborneShot(history: [TrackedBallPoint], rim: RimCalibration) -> Bool {
+        guard history.count >= 2 else { return false }
+        let elevatedY = rim.center.y - rim.widthFraction * 1.8
+        return history.contains { $0.point.y >= elevatedY || $0.vy > 0.08 }
+    }
+
     private func shouldFinalizeEarly(history: [TrackedBallPoint], rim: RimCalibration, now: Double) -> Bool {
-        guard history.count >= 8, now - lastShotTime > Tuning.shotCooldown else { return false }
+        guard history.count >= 8, now - lastShotTime > effectiveCooldown else { return false }
         guard let last = history.last else { return false }
         let crossedRimHeight = history.contains { $0.point.y >= rim.center.y }
-        let wellBelowRim = last.point.y < rim.center.y - rim.widthFraction * 1.1
-        return crossedRimHeight && wellBelowRim
+        // 실측 공이 그물 하단 아래로 빠져나왔을 때만 조기 확정 (림 위 바운스 중 조기 절단 방지)
+        let clearedNetMeasured = last.isMeasured && last.point.y < rim.center.y - rim.widthFraction * 1.35
+        let droppedFarBelow = last.point.y < rim.center.y - rim.widthFraction * 1.95
+        return crossedRimHeight && (clearedNetMeasured || droppedFarBelow)
     }
 
     private func evaluateAndEmitShot(
@@ -229,7 +302,7 @@ final class LiveShotAnalyzer: @unchecked Sendable {
         heightToWidthRatio: CGFloat,
         now: Double
     ) {
-        guard now - lastShotTime > Tuning.shotCooldown else { return }
+        guard now - lastShotTime > effectiveCooldown else { return }
 
         let measured = track.filter(\.isMeasured)
         guard measured.count >= 5,
@@ -239,12 +312,10 @@ final class LiveShotAnalyzer: @unchecked Sendable {
         // 1) 최소 이동 거리 및 림으로부터의 최소 출발 거리 검사 (림 근처 튕김 제거)
         let span = hypot(last.point.x - first.point.x, last.point.y - first.point.y)
         guard span >= Tuning.ballMinSpan,
-              abs(first.point.x - rim.center.x) >= Tuning.shotMinStart else { return }
+              abs(first.point.x - rim.center.x) >= Tuning.shotMinStart * 0.75 else { return }
 
-        // 2) 림 높이 진입 이전까지의 실측 포인트로 포물선 + 중력가속도 역산
-        let preRimPoints = measured
-            .filter { $0.point.y >= rim.center.y - rim.widthFraction * 0.2 }
-            .map(\.timedPoint)
+        // 2) 첫 림 도달 이전까지의 순수 비행 구간으로만 포물선 + 중력가속도 역산 (림 바운스 오염 방지)
+        let preRimPoints = incomingFlightPoints(from: measured, rim: rim)
         guard preRimPoints.count >= 4,
               let fit = ShotPhysics.fitTimedTrajectory(
                 points: preRimPoints,
@@ -255,7 +326,7 @@ final class LiveShotAnalyzer: @unchecked Sendable {
         // 3) 포물선 정점이 림보다 높고 잔차가 허용치 이내인지 확인
         let apexY = fit.c - (fit.b * fit.b) / (4 * fit.a)
         guard apexY >= rim.center.y,
-              fit.spatialRMSNormalized <= Double(Tuning.ballFitError) * 1.5 else { return }
+              fit.spatialRMSNormalized <= Double(Tuning.ballFitError) * 1.8 else { return }
 
         // 4) 최종 입사각 (4단계 보정 적용 시 CameraCalibration 우선 사용)
         let measuredAngle: Double
@@ -273,20 +344,30 @@ final class LiveShotAnalyzer: @unchecked Sendable {
             emitTelemetry()
         }
 
-        // 6) 하이브리드 골/노골 판정 (림 통과 + 원근 크기 비율 + 그물 감속 + 림 하단 ROI 그물 흔들림)
+        // 6) 하이브리드 골/노골 판정 + 선택적 2차 Rim-ROI AI 분류기 융합
         var goalConfig = HybridGoalConfig()
-        goalConfig.innerRimRatio = min(Tuning.makeRange, 0.90)
+        goalConfig.innerRimRatio = min(max(Tuning.makeRange, 0.78), 0.96)
+        let firstApproach = HybridGoalClassifier.firstRimApproachFrame(in: track, rim: rim)
         let preliminary = HybridGoalClassifier.classify(
             track: track,
             rim: rim,
             netMotionRatio: nil,
             config: goalConfig
         )
-        let netRatio = preliminary.crossingFrame.flatMap { netMotion.motionRatioAround(crossingFrame: $0) }
+        let netRatio = preliminary.crossingFrame.flatMap {
+            netMotion.motionRatioAround(crossingFrame: $0, baselineBeforeFrame: firstApproach)
+        }
+        let anchorTime = track.first(where: {
+            abs($0.point.x - rim.center.x) <= rim.widthFraction * 1.4
+                && abs($0.point.y - rim.center.y) <= rim.widthFraction * 1.4
+        })?.time ?? last.time
+        let mlMadeProb = goalMLClassifier.predictMadeProbability(anchorTime: anchorTime)
+
         let decision = HybridGoalClassifier.classify(
             track: track,
             rim: rim,
             netMotionRatio: netRatio,
+            mlMadeProbability: mlMadeProb,
             config: goalConfig
         )
 
@@ -308,6 +389,10 @@ final class LiveShotAnalyzer: @unchecked Sendable {
         let avgConfidence = measured.map { Double($0.confidence) }.reduce(0, +) / Double(measured.count)
         lastShotTime = now
 
+        // 실시간 비행 선을 지우고 확정 포물선으로 깔끔하게 전환한다.
+        trailVisible = false
+        onBall?([])
+
         onShot?(ShotAnalysisReport(
             measuredEntryAngle: measuredAngle,
             targetEntryAngle: target,
@@ -317,8 +402,44 @@ final class LiveShotAnalyzer: @unchecked Sendable {
             confidence: min(max(avgConfidence, 0), 1),
             physicalEstimate: nil,
             dynamicTargetAvailable: false,
-            made: decision.made
+            made: decision.made,
+            gravityErrorPercent: fit.sanityCheck?.gravityErrorPercent,
+            gravityValid: fit.sanityCheck?.isValid,
+            goalDecision: decision,
+            videoTimestampSeconds: now
         ))
+    }
+
+    /// 림/백보드 첫 충돌 이전의 순수 포물선 비행 구간만 추출한다 (림 바운스 후 점들이 포물선 회귀를 망치지 않도록 분리).
+    private func incomingFlightPoints(from measured: [TrackedBallPoint], rim: RimCalibration) -> [TimedBallPoint] {
+        var result: [TimedBallPoint] = []
+        var maxY: CGFloat = -.greatestFiniteMagnitude
+        var passedPeak = false
+
+        for pt in measured {
+            if pt.point.y > maxY {
+                maxY = pt.point.y
+            } else if result.count >= 2, maxY > rim.center.y, pt.point.y < maxY - 0.01 {
+                passedPeak = true
+            }
+
+            if pt.point.y >= rim.center.y - rim.widthFraction * 0.20 {
+                result.append(pt.timedPoint)
+            }
+
+            let arrivedNearRim = passedPeak
+                && result.count >= 4
+                && abs(pt.point.x - rim.center.x) <= rim.widthFraction * 1.35
+                && pt.point.y <= rim.center.y + rim.widthFraction * 0.20
+            if arrivedNearRim {
+                break
+            }
+        }
+
+        if result.count >= 4 { return result }
+        return measured
+            .filter { $0.point.y >= rim.center.y - rim.widthFraction * 0.20 }
+            .map(\.timedPoint)
     }
 
     // MARK: - 실시간 FPS / 추론 지연시간 계측

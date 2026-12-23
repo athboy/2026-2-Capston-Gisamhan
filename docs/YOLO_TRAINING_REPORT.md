@@ -80,8 +80,9 @@ Roboflow Universe 공개 데이터셋 3종을 [`ml/train/prepare_dataset.py`](..
 
 ---
 
-## 5. 미검증 항목 및 다음 단계
+## 5. 실기기 검증 결과 및 다음 단계
 
+- [x] **Core ML 변환 및 iPhone 실기기 속도 검증**: MacBook에서 `coremltools 9.0`으로 FP16 + NMS `.mlpackage` 2종(`Arc45Detector640.mlpackage`, `Arc45Detector960.mlpackage`, 각 5.2 MB) 변환 및 Xcode 통합 완료. iPhone 실기기 영상 스트리밍 실측 결과 **`960px` 모델이 평균 `19.6 ms` (이론 최대 `51 fps`), 공 프레임 검출률 `93%` (189/203장), 중력가속도($g$) 역산 오차 `12.4%` 물리 검증 통과**로 실시간 예산을 충족함을 확인.
+- [ ] **2차 Rim-ROI 골/노골 분류기 학습 (Windows 다음 작업)**: [`ml/goal_classifier/`](../ml/goal_classifier/README.md) 파이프라인으로 농구 슈팅 영상들에서 림 주변 4×4(384×384) 시공간 몽타주를 추출·라벨링(`G`/`M`)하고 `YOLO11n-cls`(`ml/weights/arc45_goal_cls.pt`) 학습 후 MacBook에서 `Arc45GoalClassifier.mlpackage`로 변환·탑재
 - [ ] **도메인 특화 파인튜닝**: 실제 테스트할 실내·야외 코트 측면(80~90°) 촬영 영상에서 모션 블러·림 통과 직전 프레임 200~400장을 추가 라벨링해 2차 미세조정
-- [ ] **Core ML 변환 및 iPhone 실기기 속도 검증**: MacBook에서 `ml/export/export_coreml.py` 실행 후 640px vs 960px Neural Engine 추론 레이턴시(ms) 측정
 - [ ] **120fps GT 벤치마크 평가**: 30~50슛 GT 영상에 `ml/benchmark/run_pipeline.py`와 `evaluate.py`를 실행해 입사각 MAE(목표 ±2.0° 이내) 및 골 판정 F1-Score(목표 0.90+) 측정

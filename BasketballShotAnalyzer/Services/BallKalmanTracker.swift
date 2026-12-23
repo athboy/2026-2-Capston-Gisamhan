@@ -30,10 +30,14 @@ struct TrackedBallPoint: Equatable, Sendable {
 ///
 /// - 좌표계: Vision 정규화 좌표(0~1, 좌하단 원점, y 위로 증가)
 /// - 중력 가속도는 y 아래쪽 음수(-g_normY)로 작용한다.
+/// - 림/백보드/그물 겹침 구간에서는 가림 허용 프레임(`maxRimZoneMissedFrames`, 60fps 기준 약 0.40초)을
+///   넉넉히 유지하고 수평 관성 속도를 감쇠해 뱅크샷·림 바운스 후 공을 다시 포착한다.
 struct BallKalmanTracker: Sendable {
+    private let rim: RimCalibration
     private let gravityNormY: Double
     private let maxGateNorm: Double
     private let maxMissedFrames: Int
+    private let maxRimZoneMissedFrames: Int
     private let processNoise: Double
     private let measurementNoise: Double
 
@@ -53,13 +57,16 @@ struct BallKalmanTracker: Sendable {
         heightToWidthRatio: CGFloat,
         maxGateNormalized: Double = 0.08,
         maxMissedFrames: Int = 4,
+        maxRimZoneMissedFrames: Int = 24,
         processNoise: Double = 0.002,
         measurementNoise: Double = 0.006
     ) {
+        self.rim = rim
         let metersPerNormY = max(Double(rim.metersPerNormalizedY(heightToWidthRatio: heightToWidthRatio)), 1e-4)
         self.gravityNormY = ShotPhysics.gravity / metersPerNormY
         self.maxGateNorm = maxGateNormalized
         self.maxMissedFrames = maxMissedFrames
+        self.maxRimZoneMissedFrames = maxRimZoneMissedFrames
         self.processNoise = processNoise
         self.measurementNoise = measurementNoise
     }
@@ -71,6 +78,13 @@ struct BallKalmanTracker: Sendable {
         lastWidthFraction = 0
         missedStreak = 0
         history.removeAll(keepingCapacity: true)
+    }
+
+    private func isNearRim(x: Double, y: Double) -> Bool {
+        let halfW = max(Double(rim.widthFraction) * 2.5, 0.08)
+        let halfH = max(Double(rim.widthFraction) * 3.2, 0.12)
+        return abs(x - Double(rim.center.x)) <= halfW
+            && abs(y - Double(rim.center.y)) <= halfH
     }
 
     @discardableResult
@@ -104,10 +118,15 @@ struct BallKalmanTracker: Sendable {
         }
 
         let dt = max(time - prevTime, 1e-4)
+        let previousMissed = missedStreak
         let (predState, predCov) = predict(state: currentState, cov: currentCov, dt: dt)
+        let lastMeasuredNearRim = history.last(where: \.isMeasured).map {
+            isNearRim(x: Double($0.point.x), y: Double($0.point.y))
+        } ?? false
+        let nearRim = isNearRim(x: predState[0], y: predState[1]) || lastMeasuredNearRim
 
         // 두 번째 프레임은 속도 미확정 상태이므로 게이트를 넓게 허용
-        let gate = maxGateNorm * (history.count == 1 ? 2.5 : (1.0 + 0.35 * Double(missedStreak)))
+        let gate = maxGateNorm * (history.count == 1 ? 2.5 : (1.0 + 0.35 * Double(min(previousMissed, 4))))
 
         var matched: BallDetection?
         var bestDist = Double.infinity
@@ -119,9 +138,24 @@ struct BallKalmanTracker: Sendable {
             }
         }
 
+        // 림/백보드/그물 가림 후 재포착: 예측 게이트 밖으로 꺾였더라도 림·그물 재포착 박스 내 공을 우선 연결한다.
+        if matched == nil, previousMissed >= 1, nearRim {
+            var bestRimDist = Double.infinity
+            for det in detections {
+                let inReacquireBox = abs(det.center.x - rim.center.x) <= rim.widthFraction * 1.6
+                    && det.center.y <= rim.center.y + rim.widthFraction * 2.2
+                    && det.center.y >= rim.center.y - rim.widthFraction * 1.8
+                guard inReacquireBox else { continue }
+                let d = hypot(Double(det.center.x) - predState[0], Double(det.center.y) - predState[1])
+                if d < bestRimDist {
+                    bestRimDist = d
+                    matched = det
+                }
+            }
+        }
+
         if let matched {
             let r = measurementNoise * measurementNoise
-            // H = [[1,0,0,0], [0,1,0,0]] 이므로 S = P[0..1, 0..1] + R (2x2 행렬)
             let s00 = predCov[0] + r
             let s01 = predCov[1]
             let s10 = predCov[4]
@@ -134,7 +168,6 @@ struct BallKalmanTracker: Sendable {
             let invS10 = -s10 / detS
             let invS11 = s00 / detS
 
-            // K = P * H^T * S^-1 (4x2)
             var k = [Double](repeating: 0, count: 8)
             for row in 0..<4 {
                 let pRow0 = predCov[row * 4 + 0]
@@ -151,7 +184,6 @@ struct BallKalmanTracker: Sendable {
                 newState[row] += k[row * 2 + 0] * innovX + k[row * 2 + 1] * innovY
             }
 
-            // P_new = (I - K*H) * P_pred
             var newCov = predCov
             for row in 0..<4 {
                 let k0 = k[row * 2 + 0]
@@ -161,6 +193,19 @@ struct BallKalmanTracker: Sendable {
                         - k0 * predCov[0 * 4 + col]
                         - k1 * predCov[1 * 4 + col]
                 }
+            }
+
+            // 림 근처에서 2프레임 이상 가려진 뒤 재포착된 경우(충돌/바운스), 실측점 기준으로 속도를 즉시 재추정한다.
+            if previousMissed >= 2, isNearRim(x: newState[0], y: newState[1]),
+               let lastMeasured = history.last(where: \.isMeasured),
+               time - lastMeasured.time > 1e-3 {
+                let dtMeasured = time - lastMeasured.time
+                newState[0] = Double(matched.center.x)
+                newState[1] = Double(matched.center.y)
+                newState[2] = Double(matched.center.x - lastMeasured.point.x) / dtMeasured
+                newState[3] = Double(matched.center.y - lastMeasured.point.y) / dtMeasured
+                newCov[10] = max(newCov[10], 1.2)
+                newCov[15] = max(newCov[15], 1.2)
             }
 
             state = newState
@@ -183,9 +228,10 @@ struct BallKalmanTracker: Sendable {
             return pt
         }
 
-        // 탐지 누락 시 단기 중력 예측으로 궤적 유지
+        // 탐지 누락 시 단기 중력 예측 유지 (림 구간은 백보드/림/그물 가림을 견디도록 길게 유지)
         missedStreak += 1
-        if missedStreak > maxMissedFrames {
+        let allowedMisses = nearRim ? maxRimZoneMissedFrames : maxMissedFrames
+        if missedStreak > allowedMisses {
             state = nil
             cov = nil
             return nil
@@ -210,15 +256,16 @@ struct BallKalmanTracker: Sendable {
     }
 
     private func predict(state s: [Double], cov p: [Double], dt: Double) -> ([Double], [Double]) {
+        // 림 근처에서 가림이 지속되면 충돌 전 수평 속도를 감쇠해 예측 위치가 백보드 뒤로 날아가지 않도록 한다.
+        let vx = (missedStreak >= 1 && isNearRim(x: s[0], y: s[1])) ? s[2] * 0.72 : s[2]
         // Vision 좌표계(y 위로 증가)이므로 중력 항은 음수(-0.5*g*dt^2, -g*dt)
         let predState = [
-            s[0] + s[2] * dt,
+            s[0] + vx * dt,
             s[1] + s[3] * dt - 0.5 * gravityNormY * dt * dt,
-            s[2],
+            vx,
             s[3] - gravityNormY * dt
         ]
 
-        // F * P * F^T + Q
         let f: [Double] = [
             1, 0, dt, 0,
             0, 1, 0, dt,

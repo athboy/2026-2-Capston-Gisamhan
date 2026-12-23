@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @State private var showLive = false
+    @State private var showVideoAnalysis = false
     @State private var showHistory = false
     @State private var showSettings = false
 
@@ -19,8 +20,16 @@ struct ContentView: View {
                     OrientationController.request(landscape: true)
                 }
             }
+            .onChange(of: showVideoAnalysis) { _, isPresented in
+                if !isPresented {
+                    OrientationController.request(landscape: true)
+                }
+            }
             .fullScreenCover(isPresented: $showLive) {
                 LiveCameraView()
+            }
+            .fullScreenCover(isPresented: $showVideoAnalysis) {
+                VideoAnalysisView()
             }
             .sheet(isPresented: $showHistory) { HistoryView() }
             .sheet(isPresented: $showSettings) { SettingsView() }
@@ -101,6 +110,29 @@ struct ContentView: View {
                 .background(HUD.orange)
                 .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                 .shadow(color: HUD.orange.opacity(0.35), radius: 12, y: 4)
+            }
+
+            Button {
+                showVideoAnalysis = true
+            } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "film.stack")
+                        .font(.system(size: 18, weight: .bold))
+                    Text("앨범 영상 분석 (실시간 테스트)")
+                        .font(HUD.font(16, .heavy))
+                    Spacer()
+                    Image(systemName: "arrow.right")
+                        .font(.system(size: 14, weight: .bold))
+                }
+                .foregroundStyle(Color.white)
+                .padding(.horizontal, 18)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(Color.white.opacity(0.10))
+                .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .stroke(HUD.gold.opacity(0.45), lineWidth: 1)
+                )
             }
 
             HStack(spacing: 10) {

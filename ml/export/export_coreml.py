@@ -56,11 +56,16 @@ def main(argv: list[str] | None = None) -> int:
     print(f"- 해상도: {args.imgsz}px | NMS: {args.nms} | FP16: {args.half} | INT8: {args.int8}")
 
     model = YOLO(str(args.weights))
+    is_classifier = getattr(model, "task", None) == "classify"
+    use_nms = False if is_classifier else args.nms
+    if is_classifier and args.nms:
+        print("[안내] 분류(classify) 모델이므로 NMS를 자동으로 비활성화합니다.")
+
     exported_path = Path(
         model.export(
             format="coreml",
             imgsz=args.imgsz,
-            nms=args.nms,
+            nms=use_nms,
             half=args.half,
             int8=args.int8,
         )
@@ -80,7 +85,10 @@ def main(argv: list[str] | None = None) -> int:
             shutil.copy2(exported_path, args.output)
         print(f"[복사 완료] {args.output}")
 
-    print("\n[확인 사항] iOS 앱에서 인식할 클래스 라벨은 `0: ball`, `1: rim` 입니다.")
+    if is_classifier:
+        print("\n[확인 사항] iOS 2차 골 분류기 클래스 순서는 `0: made`, `1: miss` (알파벳 순) 입니다.")
+    else:
+        print("\n[확인 사항] iOS 앱에서 인식할 클래스 라벨은 `0: ball`, `1: rim` 입니다.")
     return 0
 
 
