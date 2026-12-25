@@ -36,7 +36,7 @@
 
 ### 1-3. 입사각 정확도 개선 & 물리적 신뢰도 증명
 - [ ] 백보드/림 규격(림 지름 45cm, 백보드 내부 사각형 59×45cm) 기반 원근/기울기 보정 정밀화
-- [x] **중력가속도($g \approx 9.81\text{ m/s}^2$) 역산 검증** 구현: 궤적 곡률과 타임스탬프로 역산한 $g$ 값의 오차를 계산해 각 측정의 **물리 신뢰도(Physics Sanity Score)** 산출 (`ShotPhysics` + XCTest 12/12 통과, 실기기 영상 `g` 오차 `12.4%` 검증 통과 확인)
+- [x] **중력가속도($g \approx 9.81\text{ m/s}^2$) 역산 검증** 구현: 궤적 곡률과 타임스탬프로 역산한 $g$ 값의 오차를 계산해 각 측정의 **물리 신뢰도(Physics Sanity Score)** 산출 (`ShotPhysics` + XCTest 18/18 통과, 실기기 영상 `g` 오차 `12.4%` 검증 통과 확인)
 - [ ] GT 영상 대비 앱 산출 입사각 **MAE ±2.0° 이내** 달성 및 벤치마크 리포트 기록
 
 ### 1-4. 측면 촬영 골/노골 판정 고도화 (하이브리드 물리 + 2차 AI 융합)
@@ -45,9 +45,10 @@
   2. **수평 속도 감속 패턴**: 림 통과 직후 그물 마찰로 $v_x$가 급감하는 시그니처 감지
   3. **림 하단 ROI 그물 흔들림 감지**: 20×20 고정 격자·앵커 안정화 + 회전 방향 대응 프레임 차분 에너지
   4. **원근 크기 비율 검증**: 림 폭(45cm) 대비 공 바운딩박스 직경(24cm, 정상 비율 ≈ 0.53)으로 림 앞/뒤 이탈 필터링
-- [x] **2차 Rim-ROI 4×4 시공간 골/노골 분류기(`YOLO11n-cls`) Windows 1차 학습 완료**:
+  5. **거시적 림 바운스/외곽 코트 이탈 하드 비토(Hard Physical Veto) & 포물선+림 반발 복합 궤적 렌더링**: 림 충격으로 그물이 흔들려 2차 AI 확률이 높게 나와도 거시적 재상승·외곽 반발 시 `MISS`로 확정하며, 노골 궤적에 충돌 후 반발 꼬리를 함께 표시
+- [x] **2차 Rim-ROI 4×4 시공간 골/노골 분류기(`YOLO11n-cls`) Windows 1차 학습 및 MacBook iOS 통합 완료**:
   - 공개 고정 카메라 10개 영상(유효 259슛) 수집·라벨링 + 교차 영상 정적 배경 치환(`train` `480:480`, `val` `19:19`) + `freeze=5` 학습으로 **`ml/weights/arc45_goal_cls.pt` (3.04 MB) 생성** ([`docs/GOAL_CLASSIFIER_REPORT.md`](GOAL_CLASSIFIER_REPORT.md) — 미학습 `val` **Accuracy `0.8684`, Macro F1 `0.8683`, `miss` Recall `0.421 → 0.842`**)
-  - *MacBook 다음 작업*: `ml/export/export_coreml.py`로 `Arc45GoalClassifier.mlpackage` 변환 후 Xcode 프로젝트 탑재 및 실기기 검증
+  - [x] **Core ML 변환 및 iOS 실기기 하이브리드 통합 완료**: `Arc45GoalClassifier.mlpackage`(3.0 MB, FP16) Xcode 탑재, `0.70 AI + 0.30 Physics` 융합 + 거시적 바운스 하드 비토, 연속 다중 슛 릴리즈 역추적 슬라이싱 적용 및 실기기 검증 완료
 - [ ] GT 테스트셋 기준 골 판정 **정확도 90%+ / F1-Score 0.90+** 목표
 
 ---
@@ -73,7 +74,7 @@
 - [ ] **아키텍처 리팩토링 & 안정화**:
   - `LiveCameraView.swift`(927줄) 하위 컴포넌트로 분리
   - 세션 저장소 안정화(SwiftData 또는 구조화된 저장소 마이그레이션)
-  - [x] 물리·추적·골 판정·Core ML 번들 로드 단위 테스트 12종 구축 (`BasketballShotAnalyzerTests`)
+  - [x] 물리·추적·골 판정·Core ML 번들 로드·연속 다중 슛·림 바운스 단위 테스트 18종 구축 (`BasketballShotAnalyzerTests`, 18/18 통과)
   - 온보딩 가이드, 권한 처리, 크래시/발열/배터리 최적화
 
 ---

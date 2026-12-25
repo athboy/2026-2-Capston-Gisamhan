@@ -55,16 +55,12 @@
 
 ---
 
-## 4. MacBook 다음 단계 (Core ML 변환 및 실기기 통합)
+## 4. MacBook 통합 결과 및 다음 단계
 
-> 아래 항목은 **MacBook(macOS / Xcode)** 환경에서 수행해야 하며 현재 미완료 상태다.
-
-1. MacBook에서 GitHub Pull 후 Core ML 변환 (FP16, 분류 모델 자동 NMS 해제):
-   ```bash
-   .venv/bin/python ml/export/export_coreml.py \
-     --weights ml/weights/arc45_goal_cls.pt \
-     --imgsz 384 \
-     --output BasketballShotAnalyzer/Resources/Arc45GoalClassifier.mlpackage
-   ```
-2. `BasketballShotAnalyzer/Resources/Arc45GoalClassifier.mlpackage`를 Xcode 타깃에 추가하면 [`RimGoalClassifierService.swift`](../BasketballShotAnalyzer/Services/RimGoalClassifierService.swift)가 자동으로 로드해 **2차 AI(`68%`) + 물리 단서(`32%`)** 하이브리드 판정을 활성화한다.
-3. 실제 코트 30~50슛 GT 영상에서 단독 물리 판정 vs 하이브리드 판정의 Accuracy / F1-Score 전후 비교를 수행하고, 목표치(`0.90+`) 미달 시 실제 코트 촬영 노골(`miss`) 컷을 추가해 2차 파인튜닝한다.
+1. [x] MacBook에서 `coremltools 9.0`으로 Core ML 변환 완료 (`BasketballShotAnalyzer/Resources/Arc45GoalClassifier.mlpackage`, `3.0 MB`, `384×384` FP16, `nms=False`).
+2. [x] Xcode `Compile Sources` 등록, 16:9 종횡비 크롭 정합성 보정, `+1.00초` 시공간 창 수집 대기, `Tuning.aiGoalWeight`(기본 `0.70`, `0.0~1.0` 슬라이더) 연동 및 전체 회귀 테스트 **`XCTest 18/18` 통과** 확인.
+3. [x] iPhone 실기기 다중 슛 영상 검증을 통한 파이프라인 안정화 완료:
+   - **연속 다중 슛 릴리즈 역추적 슬라이싱 (`extractLatestShotSegment`) & Kalman 기동 공분산 적응**: 리바운드→패스/드리블→후속 슛 무중단 추적 시 슈터 릴리즈만 자동 분리하고, 상공 천장 조명 지터에 의한 정점 절단 버그 차단.
+   - **림/백보드 충돌 변곡점 분리 & 복합 궤적 렌더링 (`incomingFlightPoints`, `buildDisplayTrajectoryPath`)**: 림 맞고 나간 노골의 충돌 전 입사각 보존 및 `진입 포물선 + 충돌 후 반발 꼬리` 시각화 구현.
+   - **거시적 림 바운스/코트 이탈 하드 비토 (`HybridGoalClassifier`)**: 림 충격으로 그물이 흔들려 2차 AI 확률이 높게 나와도 거시적 재상승(`≥ 0.20×rwY`) 또는 외곽 이탈(`≥ 0.92×림폭` / 코트 `≥ 1.55×림폭`) 시 `MISS`로 확정하고, 정상 골·림인 골 인식 감도는 `0.70` 비중으로 유지.
+4. [ ] 실제 코트 30~50슛 GT 영상에서 단독 물리 판정(`0.0`) vs 하이브리드(`0.70`) vs AI 단독(`1.0`)의 Accuracy / F1-Score 전후 비교를 수행하고, 목표치(`0.90+`) 미달 시 실제 코트 촬영 노골(`miss`) 컷을 추가해 2차 파인튜닝한다.

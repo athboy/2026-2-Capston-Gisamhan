@@ -34,12 +34,18 @@ struct TrackedBallPoint: Equatable, Sendable {
 ///   넉넉히 유지하고 수평 관성 속도를 감쇠해 뱅크샷·림 바운스 후 공을 다시 포착한다.
 struct BallKalmanTracker: Sendable {
     private let rim: RimCalibration
+    private let heightToWidthRatio: CGFloat
     private let gravityNormY: Double
     private let maxGateNorm: Double
     private let maxMissedFrames: Int
     private let maxRimZoneMissedFrames: Int
     private let processNoise: Double
     private let measurementNoise: Double
+
+    /// 16:9 등 화면 종횡비를 반영한 Vision 정규화 Y축 기준 림 폭(세로 스케일)
+    private var rimHeightNorm: Double {
+        Double(rim.widthFraction) / max(Double(heightToWidthRatio), 0.1)
+    }
 
     // 상태 벡터 [x, y, vx, vy]
     private var state: [Double]?
@@ -56,12 +62,13 @@ struct BallKalmanTracker: Sendable {
         rim: RimCalibration,
         heightToWidthRatio: CGFloat,
         maxGateNormalized: Double = 0.08,
-        maxMissedFrames: Int = 4,
+        maxMissedFrames: Int = 12,
         maxRimZoneMissedFrames: Int = 24,
         processNoise: Double = 0.002,
         measurementNoise: Double = 0.006
     ) {
         self.rim = rim
+        self.heightToWidthRatio = heightToWidthRatio
         let metersPerNormY = max(Double(rim.metersPerNormalizedY(heightToWidthRatio: heightToWidthRatio)), 1e-4)
         self.gravityNormY = ShotPhysics.gravity / metersPerNormY
         self.maxGateNorm = maxGateNormalized
@@ -155,11 +162,30 @@ struct BallKalmanTracker: Sendable {
         }
 
         if let matched {
+            let innovX = Double(matched.center.x) - predState[0]
+            let innovY = Double(matched.center.y) - predState[1]
+            let rawInnov = hypot(innovX, innovY)
+
+            // 장기 연속 추적 중 손에 의한 캐치·딥·슈팅 릴리즈 가속이나 바닥 바운스 등 비자유낙하 외력이 감지되면
+            // 수축해 있던 공분산을 즉시 열어(Maneuver Adaptation) 지연 없이 새 속도 벡터를 추종한다.
+            var activePredCov = predCov
+            if rawInnov > measurementNoise * 2.5 {
+                let dvVar = 0.60
+                activePredCov[0] = max(activePredCov[0], 4e-4)
+                activePredCov[5] = max(activePredCov[5], 4e-4)
+                activePredCov[2] += dvVar * dt
+                activePredCov[8] += dvVar * dt
+                activePredCov[7] += dvVar * dt
+                activePredCov[13] += dvVar * dt
+                activePredCov[10] = max(activePredCov[10], dvVar)
+                activePredCov[15] = max(activePredCov[15], dvVar)
+            }
+
             let r = measurementNoise * measurementNoise
-            let s00 = predCov[0] + r
-            let s01 = predCov[1]
-            let s10 = predCov[4]
-            let s11 = predCov[5] + r
+            let s00 = activePredCov[0] + r
+            let s01 = activePredCov[1]
+            let s10 = activePredCov[4]
+            let s11 = activePredCov[5] + r
             let detS = s00 * s11 - s01 * s10
             guard abs(detS) > 1e-12 else { return nil }
 
@@ -170,33 +196,30 @@ struct BallKalmanTracker: Sendable {
 
             var k = [Double](repeating: 0, count: 8)
             for row in 0..<4 {
-                let pRow0 = predCov[row * 4 + 0]
-                let pRow1 = predCov[row * 4 + 1]
+                let pRow0 = activePredCov[row * 4 + 0]
+                let pRow1 = activePredCov[row * 4 + 1]
                 k[row * 2 + 0] = pRow0 * invS00 + pRow1 * invS10
                 k[row * 2 + 1] = pRow0 * invS01 + pRow1 * invS11
             }
-
-            let innovX = Double(matched.center.x) - predState[0]
-            let innovY = Double(matched.center.y) - predState[1]
 
             var newState = predState
             for row in 0..<4 {
                 newState[row] += k[row * 2 + 0] * innovX + k[row * 2 + 1] * innovY
             }
 
-            var newCov = predCov
+            var newCov = activePredCov
             for row in 0..<4 {
                 let k0 = k[row * 2 + 0]
                 let k1 = k[row * 2 + 1]
                 for col in 0..<4 {
-                    newCov[row * 4 + col] = predCov[row * 4 + col]
-                        - k0 * predCov[0 * 4 + col]
-                        - k1 * predCov[1 * 4 + col]
+                    newCov[row * 4 + col] = activePredCov[row * 4 + col]
+                        - k0 * activePredCov[0 * 4 + col]
+                        - k1 * activePredCov[1 * 4 + col]
                 }
             }
 
-            // 림 근처에서 2프레임 이상 가려진 뒤 재포착된 경우(충돌/바운스), 실측점 기준으로 속도를 즉시 재추정한다.
-            if previousMissed >= 2, isNearRim(x: newState[0], y: newState[1]),
+            // 2프레임 이상 가려진 뒤 재포착(손 가림·림 충돌) 또는 강한 외력 가속(릴리즈·바운스) 시 실측점 기준으로 속도를 즉시 재정렬한다.
+            if (previousMissed >= 2 || rawInnov > measurementNoise * 4.0),
                let lastMeasured = history.last(where: \.isMeasured),
                time - lastMeasured.time > 1e-3 {
                 let dtMeasured = time - lastMeasured.time
@@ -225,12 +248,48 @@ struct BallKalmanTracker: Sendable {
                 confidence: matched.confidence
             )
             history.append(pt)
+            pruneStaleHistory(currentTime: time)
             return pt
         }
 
-        // 탐지 누락 시 단기 중력 예측 유지 (림 구간은 백보드/림/그물 가림을 견디도록 길게 유지)
+        // 탐지 누락 시 구간별 적응형 관성 유지:
+        // - 림/그물 구간: 24프레임 (백보드·그물 가림 생존)
+        // - 공중 비행 구간: 12프레임 (공중 쪼개짐·중복 판정 차단)
+        // - 바닥/보유 구간: 4프레임 (캐치·셋업 시 트랙 자연 분리)
+        let rwY = rimHeightNorm
+        let isAirborne = predState[1] >= Double(rim.center.y) - rwY * 1.35
+            || currentState[3] > 0.15
+            || hypot(currentState[2], currentState[3]) > 0.45
+
         missedStreak += 1
-        let allowedMisses = nearRim ? maxRimZoneMissedFrames : maxMissedFrames
+
+        // 2공 훈련 등 바닥 공에 고착된 상태에서 상공에 새 슛 공이 포착되면 즉시 새 트랙으로 전환한다.
+        if !nearRim, !isAirborne, missedStreak >= 2,
+           let elevated = detections
+            .filter({ $0.confidence >= 0.65 && Double($0.center.y) >= Double(rim.center.y) - rwY * 1.2 })
+            .max(by: { $0.confidence < $1.confidence }) {
+            history.removeAll(keepingCapacity: true)
+            state = [Double(elevated.center.x), Double(elevated.center.y), 0, 0]
+            cov = Self.diagonal([1e-4, 1e-4, 4.0, 4.0])
+            lastTime = time
+            lastWidthFraction = elevated.widthFraction
+            missedStreak = 0
+
+            let pt = TrackedBallPoint(
+                frameIndex: frameIndex,
+                time: time,
+                point: elevated.center,
+                vx: 0,
+                vy: 0,
+                widthFraction: elevated.widthFraction,
+                isMeasured: true,
+                confidence: elevated.confidence
+            )
+            history.append(pt)
+            return pt
+        }
+
+        let allowedMisses = nearRim ? maxRimZoneMissedFrames : (isAirborne ? maxMissedFrames : min(maxMissedFrames, 4))
         if missedStreak > allowedMisses {
             state = nil
             cov = nil
@@ -252,7 +311,17 @@ struct BallKalmanTracker: Sendable {
             confidence: 0
         )
         history.append(pt)
+        pruneStaleHistory(currentTime: time)
         return pt
+    }
+
+    /// 단일 슛 비행 시간(~1.6초)을 크게 초과하는 오래된 드리블/대기 이력을 자동 정리한다.
+    private mutating func pruneStaleHistory(currentTime: Double) {
+        guard let firstTime = history.first?.time, currentTime - firstTime > 3.2 else { return }
+        let cutoff = currentTime - 2.6
+        if let idx = history.firstIndex(where: { $0.time >= cutoff }), idx > 0 {
+            history.removeFirst(idx)
+        }
     }
 
     private func predict(state s: [Double], cov p: [Double], dt: Double) -> ([Double], [Double]) {

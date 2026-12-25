@@ -37,6 +37,9 @@ enum Tuning {
         Item(id: "makeRange", title: "골 판정 범위",
              detail: "공이 림 높이를 지날 때 림 중심에서 림 반지름의 이 배수 안이면 골로 봐요. 노골인데 골로 나오면 낮추고, 골인데 노골로 나오면 높이세요.",
              range: 0.4...1.5, step: 0.05, defaultValue: 0.8, kind: .slider, unit: "배"),
+        Item(id: "aiGoalWeight", title: "2차 AI 골 판정 비중",
+             detail: "림 주변 16프레임 시공간 AI 모델의 반영 비율이에요. 0이면 물리 단서만, 1이면 2차 AI 확률만, 기본값 0.70은 AI 70% + 물리 30%로 융합해요.",
+             range: 0.0...1.0, step: 0.05, defaultValue: 0.70, kind: .slider, unit: ""),
 
         Item(id: "backboardHeight", title: "백보드 실제 높이",
              detail: "코트 백보드를 줄자로 재서 맞춰 주세요. 국제 규격은 1.05m예요.",
@@ -71,6 +74,7 @@ enum Tuning {
     static var shotCooldown: Double { value("shotCooldown") }             // ⭐
     static var shotMinStart: CGFloat { CGFloat(value("shotMinStart")) }   // ⭐
     static var makeRange: CGFloat { CGFloat(value("makeRange")) }         // ⭐
+    static var aiGoalWeight: Double { value("aiGoalWeight") }
     static var backboardHeight: CGFloat { CGFloat(value("backboardHeight")) }
     static var scaleTolerance: CGFloat { CGFloat(value("scaleTolerance")) }
     static var rollSign: Double { value("rollFlip") >= 0.5 ? -1 : 1 }

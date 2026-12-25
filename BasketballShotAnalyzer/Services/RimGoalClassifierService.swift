@@ -30,7 +30,7 @@ final class RimGoalClassifierService: @unchecked Sendable {
     private let request: VNCoreMLRequest?
     private let lock = NSLock()
     private var patches: [TimedPatch] = []
-    private let maxPatches = 110
+    private let maxPatches = 160
 
     var isAvailable: Bool { request != nil }
 
@@ -50,6 +50,7 @@ final class RimGoalClassifierService: @unchecked Sendable {
         time: Double,
         pixelBuffer: CVPixelBuffer,
         rim: RimCalibration,
+        heightToWidthRatio: CGFloat,
         orientation: CGImagePropertyOrientation
     ) {
         guard isAvailable else { return }
@@ -57,13 +58,14 @@ final class RimGoalClassifierService: @unchecked Sendable {
         let height = CVPixelBufferGetHeight(pixelBuffer)
         guard width > 0, height > 0 else { return }
 
-        // Vision 정립 좌표계(좌하단 원점): Python roi_tile_spec.py와 동일한 림 주변 크롭 비율
-        // 가로: rimCx ± 1.60 * rw, 세로: rimCy - 1.90 * rw (그물 아래) ~ rimCy + 1.30 * rw (림 위)
-        let rw = Double(rim.widthFraction)
-        let vx0 = Double(rim.center.x) - rw * 1.60
-        let vx1 = Double(rim.center.x) + rw * 1.60
-        let vyBottom = Double(rim.center.y) - rw * 1.90
-        let vyTop = Double(rim.center.y) + rw * 1.30
+        // Vision 정립 좌표계(좌하단 원점): Python roi_tile_spec.py의 픽셀 정사각형 크롭과 1:1 일치
+        // 가로: rimCx ± 1.60 * rwX, 세로: rwY = rwX / heightToWidthRatio 적용해 픽셀 종횡비 보정
+        let rwX = Double(rim.widthFraction)
+        let rwY = rwX / max(Double(heightToWidthRatio), 0.1)
+        let vx0 = Double(rim.center.x) - rwX * 1.60
+        let vx1 = Double(rim.center.x) + rwX * 1.60
+        let vyBottom = Double(rim.center.y) - rwY * 1.90
+        let vyTop = Double(rim.center.y) + rwY * 1.30
 
         CVPixelBufferLockBaseAddress(pixelBuffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixelBuffer, .readOnly) }
@@ -126,30 +128,46 @@ final class RimGoalClassifierService: @unchecked Sendable {
         let handler = VNImageRequestHandler(cgImage: montageImage, orientation: .up)
         guard (try? handler.perform([request])) != nil else { return nil }
 
-        // 1) Core ML Classifier 메타데이터가 포함된 경우
+        // 1) Core ML Classifier 메타데이터가 포함된 경우 ("made" / "0" / "class_0" 및 "miss" 폴백 지원)
         if let classifications = request.results as? [VNClassificationObservation], !classifications.isEmpty {
             if let madeObs = classifications.first(where: {
-                $0.identifier.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "made"
+                let id = $0.identifier.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                return id == "made" || id == "0" || id == "class_0"
             }) {
                 return Double(madeObs.confidence)
             }
+            if let missObs = classifications.first(where: {
+                let id = $0.identifier.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+                return id == "miss" || id == "1" || id == "class_1"
+            }) {
+                return max(0.0, min(1.0, 1.0 - Double(missObs.confidence)))
+            }
         }
 
-        // 2) Raw MLMultiArray 출력인 경우 (ImageFolder 알파벳 순: 0 = made, 1 = miss)
-        if let feature = (request.results as? [VNCoreMLFeatureValueObservation])?.first,
-           let array = feature.featureValue.multiArrayValue,
-           array.count >= 2 {
-            let v0 = array[0].doubleValue
-            let v1 = array[1].doubleValue
-            let sum = v0 + v1
-            if v0 >= 0, v1 >= 0, abs(sum - 1.0) < 0.05 {
-                return v0
+        // 2) Dictionary 또는 Raw MLMultiArray 출력인 경우 (ImageFolder 알파벳 순: 0 = made, 1 = miss)
+        if let feature = (request.results as? [VNCoreMLFeatureValueObservation])?.first {
+            let dict = feature.featureValue.dictionaryValue
+            if !dict.isEmpty {
+                if let val = (dict["made"] ?? dict["0"] ?? dict[NSNumber(value: 0)])?.doubleValue {
+                    return max(0.0, min(1.0, val))
+                }
+                if let missVal = (dict["miss"] ?? dict["1"] ?? dict[NSNumber(value: 1)])?.doubleValue {
+                    return max(0.0, min(1.0, 1.0 - missVal))
+                }
             }
-            // Logits인 경우 Softmax 적용
-            let maxV = max(v0, v1)
-            let e0 = exp(v0 - maxV)
-            let e1 = exp(v1 - maxV)
-            return e0 / (e0 + e1)
+            if let array = feature.featureValue.multiArrayValue, array.count >= 2 {
+                let v0 = array[0].doubleValue
+                let v1 = array[1].doubleValue
+                let sum = v0 + v1
+                if v0 >= 0, v1 >= 0, abs(sum - 1.0) < 0.05 {
+                    return max(0.0, min(1.0, v0))
+                }
+                // Logits인 경우 Softmax 적용
+                let maxV = max(v0, v1)
+                let e0 = exp(v0 - maxV)
+                let e1 = exp(v1 - maxV)
+                return e0 / (e0 + e1)
+            }
         }
 
         return nil

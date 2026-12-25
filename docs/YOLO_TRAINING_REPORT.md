@@ -74,15 +74,18 @@ Roboflow Universe 공개 데이터셋 3종을 [`ml/train/prepare_dataset.py`](..
 2. **가중치 크기는 동일, 연산량은 약 2.25배 차이**
    - 두 모델 모두 `.pt` 크기는 약 `5.3 MB`로 동일하다.
    - RTX 4070 SUPER 기준 추론 시간은 `1.6 ms`(640px) vs `4.2 ms`(960px)이며, iPhone Neural Engine(Core ML FP16)에서의 실제 fps는 기기별 실측이 필요하다.
-3. **최종 선정 방침**
-   - MacBook에서 두 가중치(`ml/weights/arc45_yolo11n_640.pt`, `ml/weights/arc45_yolo11n_960.pt`)를 모두 Core ML(`.mlpackage`, FP16)로 변환한다.
-   - iPhone 실기기에서 **960px가 30~60fps 실시간 예산을 만족하면 960px를 기본 모델로 채택**하고, 발열·프레임 드롭이 발생하면 640px를 기본 모델로 사용한다.
+3. **최종 선정 방침 (실기기 60fps 검증 반영)**
+   - MacBook에서 두 가중치(`ml/weights/arc45_yolo11n_640.pt`, `ml/weights/arc45_yolo11n_960.pt`)를 모두 Core ML(`.mlpackage`, FP16)로 변환해 실시간 전환할 수 있도록 탑재했다.
+   - **실시간 1배속 스트리밍 실측 결과 `640px`를 주력 기본 모델로 확정**하고 `960px`는 원거리 정적 보조 옵션으로 유지한다(상세 분석은 섹션 5 참조).
 
 ---
 
 ## 5. 실기기 검증 결과 및 다음 단계
 
-- [x] **Core ML 변환 및 iPhone 실기기 속도 검증**: MacBook에서 `coremltools 9.0`으로 FP16 + NMS `.mlpackage` 2종(`Arc45Detector640.mlpackage`, `Arc45Detector960.mlpackage`, 각 5.2 MB) 변환 및 Xcode 통합 완료. iPhone 실기기 영상 스트리밍 실측 결과 **`960px` 모델이 평균 `19.6 ms` (이론 최대 `51 fps`), 공 프레임 검출률 `93%` (189/203장), 중력가속도($g$) 역산 오차 `12.4%` 물리 검증 통과**로 실시간 예산을 충족함을 확인.
-- [ ] **2차 Rim-ROI 골/노골 분류기 학습 (Windows 다음 작업)**: [`ml/goal_classifier/`](../ml/goal_classifier/README.md) 파이프라인으로 농구 슈팅 영상들에서 림 주변 4×4(384×384) 시공간 몽타주를 추출·라벨링(`G`/`M`)하고 `YOLO11n-cls`(`ml/weights/arc45_goal_cls.pt`) 학습 후 MacBook에서 `Arc45GoalClassifier.mlpackage`로 변환·탑재
+- [x] **Core ML 변환 및 iPhone 실기기 속도 검증**: MacBook에서 `coremltools 9.0`으로 FP16 + NMS `.mlpackage` 2종(`Arc45Detector640.mlpackage`, `Arc45Detector960.mlpackage`, 각 5.2 MB) 변환 및 Xcode 통합 완료. iPhone 실기기 영상 스트리밍 실측 결과 `960px` 모델이 평균 `19.6 ms` (이론 최대 `51 fps`), 공 프레임 검출률 `93%` (189/203장), 중력가속도($g$) 역산 오차 `12.4%` 물리 검증 통과.
+- [x] **실기기 1배속 실시간 스트리밍 비교 분석 (`640px` vs `960px` — 2027 SW페스티벌 엔지니어링 분석 포인트)**:
+  - 정지 이미지 벤치마크(mAP@50)에서는 `960px`(`0.949`)가 `640px`(`0.932`)보다 높았으나, 아이폰 실시간 1배속 스트리밍(`60fps`, 프레임당 예산 `16.6 ms`)에서는 `960px`(YOLO `19.6 ms` + 그물/2차 AI 패치 추출 `~3 ms` = `~23 ms`)가 약 2장 중 1장꼴로 프레임을 드롭(`실효 ~30fps`)해 림 통과 순간(`0.06~0.08초`)의 시간 샘플이 반감되고, 실내 천장 조명 등 소형 원형 배경 오탐(`val` Precision `0.910` vs `640px` `0.918`)에 더 민감하게 반응했다.
+  - 반면 **`640px`는 `16.6 ms` 예산 안에서 60fps 풀 프레임을 무드롭으로 추적**해 림 통과 보간·Kalman 속도 추정·2차 AI `0.05초` 시공간 타일 정합성이 모두 더 안정적이므로, **실시간 기본 주력 모델을 `640px`(`Arc45Detector640`)로 확정**하고 `960px`는 원거리 보조 옵션으로 유지한다.
+- [x] **2차 Rim-ROI 골/노골 분류기 학습 및 Core ML 통합 완료**: [`ml/goal_classifier/`](../ml/goal_classifier/README.md) 파이프라인으로 `YOLO11n-cls`(`ml/weights/arc45_goal_cls.pt`, Val Acc `86.84%`)를 학습하고 MacBook에서 `Arc45GoalClassifier.mlpackage`(3.0 MB)로 변환·탑재 및 실기기 검증 완료.
 - [ ] **도메인 특화 파인튜닝**: 실제 테스트할 실내·야외 코트 측면(80~90°) 촬영 영상에서 모션 블러·림 통과 직전 프레임 200~400장을 추가 라벨링해 2차 미세조정
 - [ ] **120fps GT 벤치마크 평가**: 30~50슛 GT 영상에 `ml/benchmark/run_pipeline.py`와 `evaluate.py`를 실행해 입사각 MAE(목표 ±2.0° 이내) 및 골 판정 F1-Score(목표 0.90+) 측정

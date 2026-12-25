@@ -12,6 +12,8 @@ struct HybridGoalConfig: Equatable, Sendable {
     var maxPostVxRatioForBraking: Double = 0.78
     /// 림 하단 ROI 그물 흔들림 에너지가 정적 배경 대비 이 배수 이상이면 그물 반응 인정
     var minNetMotionRatio: Double = 1.65
+    /// 2차 Rim-ROI AI 분류기 융합 비중 (0 = 물리 단독, 1 = 2차 AI 단독, 기본 0.70 = AI 70% + 물리 30%)
+    var mlFusionWeight: Double = 0.70
     /// 최종 골 확정 임계 점수 (0~1)
     var decisionThreshold: Double = 0.55
 }
@@ -36,6 +38,10 @@ struct HybridGoalDecision: Equatable, Sendable {
     /// 테스트·디버깅용 한 줄 판정 근거 요약.
     var debugSummary: String {
         let aiSuffix = mlMadeProbability.map { " · AI(\(Int(($0 * 100).rounded()))%)" } ?? ""
+        if (!rimCrossingOK || bouncedOut), made {
+            let reason = !rimCrossingOK ? "내경밖" : "튕김"
+            return "물리보류(\(reason)) → AI판정✓\(aiSuffix) (\(String(format: "%.2f", score)))"
+        }
         guard rimCrossingOK else {
             return "림통과✗ (림 내경 밖 통과)\(aiSuffix)"
         }
@@ -59,6 +65,7 @@ enum HybridGoalClassifier {
         let crossingFrame: Int
         let crossingTime: Double
         let crossX: CGFloat
+        let isOccluded: Bool
     }
 
     /// 그물 모션의 정적 배경 기준 프레임(첫 림 접근 직전)을 찾는다.
@@ -82,7 +89,8 @@ enum HybridGoalClassifier {
         rim: RimCalibration,
         netMotionRatio: Double? = nil,
         mlMadeProbability: Double? = nil,
-        config: HybridGoalConfig = .init()
+        config: HybridGoalConfig = .init(),
+        heightToWidthRatio: CGFloat = 9.0 / 16.0
     ) -> HybridGoalDecision {
         let halfRim = rim.widthFraction * 0.5
         guard track.count >= 4, halfRim > 0 else {
@@ -107,7 +115,8 @@ enum HybridGoalClassifier {
                 initialApproachVx: initialApproachVx,
                 netMotionRatio: netMotionRatio,
                 mlMadeProbability: mlMadeProbability,
-                config: config
+                config: config,
+                heightToWidthRatio: heightToWidthRatio
             )
             if let currentBest = bestDecision {
                 if decision.score > currentBest.score + 1e-6 || abs(decision.score - currentBest.score) <= 1e-6 {
@@ -146,12 +155,14 @@ enum HybridGoalClassifier {
                     let denom = max(prev.element.point.y - curr.element.point.y, 1e-6)
                     let t = (prev.element.point.y - rim.center.y) / denom
                     let crossX = prev.element.point.x + (curr.element.point.x - prev.element.point.x) * t
+                    let occluded = dt >= 0.055 || (curr.offset - prev.offset) >= 3
                     candidates.append(
                         CrossingCandidate(
                             trackIndex: curr.offset,
                             crossingFrame: curr.element.frameIndex,
                             crossingTime: curr.element.time,
-                            crossX: crossX
+                            crossX: crossX,
+                            isOccluded: occluded
                         )
                     )
                 }
@@ -169,12 +180,14 @@ enum HybridGoalClassifier {
                     let denom = max(p0.y - p1.y, 1e-6)
                     let t = (p0.y - rim.center.y) / denom
                     let crossX = p0.x + (p1.x - p0.x) * t
+                    let occluded = !track[i - 1].isMeasured || !track[i].isMeasured
                     candidates.append(
                         CrossingCandidate(
                             trackIndex: i,
                             crossingFrame: track[i].frameIndex,
                             crossingTime: time,
-                            crossX: crossX
+                            crossX: crossX,
+                            isOccluded: occluded
                         )
                     )
                 }
@@ -191,63 +204,149 @@ enum HybridGoalClassifier {
         initialApproachVx: Double,
         netMotionRatio: Double?,
         mlMadeProbability: Double?,
-        config: HybridGoalConfig
+        config: HybridGoalConfig,
+        heightToWidthRatio: CGFloat
     ) -> HybridGoalDecision {
-        let halfRim = rim.widthFraction * 0.5
+        let rwX = rim.widthFraction
+        let rwY = rim.widthFraction / max(heightToWidthRatio, 0.1)
+        let halfRim = rwX * 0.5
         let idx = cand.trackIndex
         let crossX = cand.crossX
 
         // 그물 구간까지만 절단 (바닥 바운스 및 이후 2차 바운스 구간 분리)
-        let netBottomY = rim.center.y - rim.widthFraction * 1.50
+        let netBottomY = rim.center.y - max(rwY * 1.35, rwX * 1.50)
         var netZonePoints: [TrackedBallPoint] = []
+        var bouncedAboveRim = false
         for i in idx..<track.count {
             let pt = track[i]
             if pt.time - cand.crossingTime > 0.40 { break }
+            if i > idx, pt.point.y > rim.center.y + rwY * 0.16 {
+                bouncedAboveRim = true
+                netZonePoints.append(pt)
+                break
+            }
             netZonePoints.append(pt)
             if pt.point.y < netBottomY { break }
-            if i > idx, pt.point.y > rim.center.y + rim.widthFraction * 0.15 { break }
         }
 
-        // 실측 공이 림 바로 아래 그물 원통 내부로 하강 출현했는지 확인 (뱅크샷·림인 핵심 단서)
-        let netCylinderUpperY = rim.center.y - rim.widthFraction * 0.18
-        let netCylinderHalfWidth = max(rim.widthFraction * 0.65, halfRim + 0.006)
-        let hasMeasuredNetCylinderPoint = netZonePoints.contains { pt in
+        // 실측 공이 림 바로 아래 그물 원통 내부(1.10×림반지름)로 하강 출현했는지 확인
+        let netCylinderUpperY = rim.center.y - min(rwX * 0.18, rwY * 0.14)
+        let innerNetHalfWidth = halfRim * 1.10
+        let hasMeasuredInnerNetPoint = netZonePoints.contains { pt in
             pt.isMeasured
                 && pt.point.y <= netCylinderUpperY
-                && pt.point.y >= rim.center.y - rim.widthFraction * 1.55
-                && abs(pt.point.x - rim.center.x) <= netCylinderHalfWidth
+                && pt.point.y >= netBottomY
+                && abs(pt.point.x - rim.center.x) <= innerNetHalfWidth
         }
 
-        // 원거리 작은 림 여유치(+0.005) + 그물 내 실측 출현 시 백보드 뱅크샷 허용 폭 적용
-        let standardTol = halfRim * config.innerRimRatio + 0.005
+        // 가림 여부와 무관하게 그물 내부 실측 출현이 확인되면 백아이언·뱅크샷 허용폭(bankTol)을 적용해 정상 골 감도를 보존한다.
+        let standardTol = halfRim * config.innerRimRatio + 0.004
         let bankTol = halfRim * 1.38 + 0.008
-        let allowedTol = hasMeasuredNetCylinderPoint ? max(standardTol, bankTol) : standardTol
+        let allowedTol = hasMeasuredInnerNetPoint ? max(standardTol, bankTol) : standardTol
         let rimCrossingOK = abs(crossX - rim.center.x) <= allowedTol
 
-        // 그물 상단 구간 내에서 위로 튀어 오르거나 바깥으로 멀어지며 이탈하면 림 튕김
-        var bouncedOut = false
-        for i in 1..<netZonePoints.count {
-            let prev = netZonePoints[i - 1].point
-            let curr = netZonePoints[i].point
-            let stillInUpperNet = prev.y > rim.center.y - rim.widthFraction * 0.90
-            if stillInUpperNet {
-                if curr.y > prev.y + rim.widthFraction * 0.12 {
-                    bouncedOut = true
-                    break
+        // 거시적 외곽 이탈 감지:
+        // 1) 그물 높이 구간에서 0.92×림폭 바깥으로 멀어지며 이탈하거나,
+        // 2) 그물 하단 위에서 1.55×림폭 이상 코트 외곽으로 튕겨 나간 경우
+        var escapedOutsideNetWall = false
+        if netZonePoints.count >= 2 {
+            for i in 1..<netZonePoints.count {
+                let prev = netZonePoints[i - 1].point
+                let curr = netZonePoints[i].point
+                let inNetMeshBand = curr.y >= rim.center.y - rwY * 0.90 && curr.y <= rim.center.y + rwY * 0.35
+                if inNetMeshBand {
+                    let prevDistX = abs(prev.x - rim.center.x)
+                    let currDistX = abs(curr.x - rim.center.x)
+                    if currDistX > rwX * 0.92 && currDistX > prevDistX + 0.002 {
+                        escapedOutsideNetWall = true
+                        break
+                    }
                 }
-                let currDistX = abs(curr.x - rim.center.x)
-                let prevDistX = abs(prev.x - rim.center.x)
-                if currDistX > rim.widthFraction * 0.92, currDistX >= prevDistX {
-                    bouncedOut = true
+            }
+        }
+        if !escapedOutsideNetWall {
+            for i in idx..<track.count {
+                let pt = track[i]
+                if pt.point.y < rim.center.y - rwY * 1.10 { break }
+                if abs(pt.point.x - rim.center.x) >= rwX * 1.55 {
+                    escapedOutsideNetWall = true
                     break
                 }
             }
         }
 
+        // 거시적 상승 바운스 감지 (흰색 그물 내부 5~8px 미세 지터는 무시하고 약 10cm 이상 실제 반발만 포착)
+        var bouncedOut = bouncedAboveRim || escapedOutsideNetWall
+        let bounceRiseThreshold = max(rwY * 0.20, rwX * 0.24)
+        var minSeenY = min(rim.center.y, netZonePoints.first?.point.y ?? rim.center.y)
+        for i in 1..<netZonePoints.count {
+            let prev = netZonePoints[i - 1].point
+            let curr = netZonePoints[i].point
+            let stillInNetCheckZone = minSeenY > rim.center.y - rwY * 0.80
+            if curr.y < minSeenY {
+                minSeenY = curr.y
+            }
+            if stillInNetCheckZone,
+               (curr.y > minSeenY + bounceRiseThreshold || curr.y > prev.y + rwX * 0.15) {
+                bouncedOut = true
+                break
+            }
+        }
+
+        // 선행 림 상단 거시적 바운스 후 2차 낙하(측면 깊이 방향 허공 낙하 vs 진짜 Rim-Bounce-In) 검증
+        if !bouncedOut, idx >= 4 {
+            let globalPeakIdx = track[0..<idx].indices.max(by: { track[$0].point.y < track[$1].point.y }) ?? 0
+            if idx - globalPeakIdx >= 3 {
+                var dipIdx: Int?
+                var dipY: CGFloat = .greatestFiniteMagnitude
+                var bouncePeakAfterDip: CGFloat = -.greatestFiniteMagnitude
+                for k in globalPeakIdx..<idx {
+                    let pt = track[k].point
+                    let nearRimTop = pt.y <= rim.center.y + rwY * 0.75 && abs(pt.x - rim.center.x) <= rwX * 1.8
+                    if nearRimTop, pt.y < dipY {
+                        dipY = pt.y
+                        dipIdx = k
+                        bouncePeakAfterDip = pt.y
+                    } else if dipIdx != nil, pt.y > bouncePeakAfterDip {
+                        bouncePeakAfterDip = pt.y
+                    }
+                }
+                let preCrossingRimBounce = dipIdx != nil
+                    && bouncePeakAfterDip >= dipY + max(rwY * 0.18, rwX * 0.22)
+                if preCrossingRimBounce, let firstDip = dipIdx {
+                    let maxBounceDistX = track[firstDip...idx].map { abs($0.point.x - rim.center.x) }.max() ?? 0
+                    if maxBounceDistX > rwX * 1.15 || !hasMeasuredInnerNetPoint {
+                        bouncedOut = true
+                    }
+                    let preWidths = track[max(0, firstDip - 6)..<firstDip]
+                        .filter { $0.isMeasured && $0.widthFraction > 0 }
+                        .map(\.widthFraction)
+                        .sorted()
+                    let postWidths = netZonePoints
+                        .filter { $0.isMeasured && $0.widthFraction > 0 }
+                        .map(\.widthFraction)
+                        .sorted()
+                    if !preWidths.isEmpty, !postWidths.isEmpty {
+                        let preMed = preWidths[preWidths.count / 2]
+                        let postMed = postWidths[postWidths.count / 2]
+                        let sizeShift = postMed / max(preMed, 1e-4)
+                        if sizeShift > 1.25 || sizeShift < 0.75 {
+                            bouncedOut = true
+                        }
+                    }
+                }
+            }
+        }
+
+        // 거시적 바운스/외곽 이탈 하드 비토 + 경계선 림인 후보 AI 보조 판정
         guard rimCrossingOK, !bouncedOut else {
+            let isBorderlineRimInCandidate = !bouncedOut
+                && hasMeasuredInnerNetPoint
+                && abs(crossX - rim.center.x) <= rwX * 1.10
             let fallbackScore: Double
-            if let pML = mlMadeProbability {
-                fallbackScore = min(max(0.68 * pML + 0.32 * 0.05, 0), 1)
+            if isBorderlineRimInCandidate, let pML = mlMadeProbability {
+                let w = min(max(config.mlFusionWeight, 0.0), 1.0)
+                fallbackScore = min(max(w * pML + (1.0 - w) * 0.15, 0), 1)
             } else {
                 fallbackScore = 0.05
             }
@@ -270,11 +369,11 @@ enum HybridGoalClassifier {
         }
 
         // 그물 중심 관통 단서
-        let reachedBelowNetTop = (netZonePoints.last?.point.y ?? rim.center.y) < rim.center.y - rim.widthFraction * 0.30
+        let reachedBelowNetTop = (netZonePoints.last?.point.y ?? rim.center.y) < rim.center.y - rwY * 0.25
         let hasPointInNetCylinder = netZonePoints.contains { pt in
             pt.point.y <= netCylinderUpperY
                 && pt.point.y >= netBottomY
-                && abs(pt.point.x - rim.center.x) <= netCylinderHalfWidth
+                && abs(pt.point.x - rim.center.x) <= innerNetHalfWidth
         }
         let throughNetConfirmed = reachedBelowNetTop && hasPointInNetCylinder
 
@@ -319,7 +418,8 @@ enum HybridGoalClassifier {
 
         let finalScore: Double
         if let pML = mlMadeProbability {
-            finalScore = min(max(0.68 * pML + 0.32 * physicsScore, 0), 1)
+            let w = min(max(config.mlFusionWeight, 0.0), 1.0)
+            finalScore = min(max(w * pML + (1.0 - w) * physicsScore, 0), 1)
         } else {
             finalScore = physicsScore
         }

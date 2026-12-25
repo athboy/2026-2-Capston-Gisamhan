@@ -49,6 +49,7 @@
 		A00000000000000000000024 /* Arc45Detector960.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000125 /* Arc45Detector960.mlpackage */; };
 		A00000000000000000000025 /* VideoAnalysisView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000126 /* VideoAnalysisView.swift */; };
 		A00000000000000000000026 /* RimGoalClassifierService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000127 /* RimGoalClassifierService.swift */; };
+		A00000000000000000000027 /* Arc45GoalClassifier.mlpackage in Sources */ = {isa = PBXBuildFile; fileRef = A00000000000000000000128 /* Arc45GoalClassifier.mlpackage */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -107,6 +108,7 @@
 		A00000000000000000000125 /* Arc45Detector960.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = Arc45Detector960.mlpackage; sourceTree = "<group>"; };
 		A00000000000000000000126 /* VideoAnalysisView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoAnalysisView.swift; sourceTree = "<group>"; };
 		A00000000000000000000127 /* RimGoalClassifierService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RimGoalClassifierService.swift; sourceTree = "<group>"; };
+		A00000000000000000000128 /* Arc45GoalClassifier.mlpackage */ = {isa = PBXFileReference; lastKnownFileType = folder.mlpackage; path = Arc45GoalClassifier.mlpackage; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -238,6 +240,7 @@
 				F6D03A4B30A1F8460086D8E8 /* RimDetector.mlmodel */,
 				A00000000000000000000124 /* Arc45Detector640.mlpackage */,
 				A00000000000000000000125 /* Arc45Detector960.mlpackage */,
+				A00000000000000000000128 /* Arc45GoalClassifier.mlpackage */,
 			);
 			path = Resources;
 			sourceTree = "<group>";
@@ -382,6 +385,7 @@
 				A00000000000000000000024 /* Arc45Detector960.mlpackage in Sources */,
 				A00000000000000000000025 /* VideoAnalysisView.swift in Sources */,
 				A00000000000000000000026 /* RimGoalClassifierService.swift in Sources */,
+				A00000000000000000000027 /* Arc45GoalClassifier.mlpackage in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

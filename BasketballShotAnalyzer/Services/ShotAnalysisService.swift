@@ -23,7 +23,7 @@ final class VideoRealtimeStreamEngine: @unchecked Sendable {
     }
     var onPlaybackEnded: (@Sendable () -> Void)?
 
-    private let analyzer = LiveShotAnalyzer(minimumShotIntervalOverride: 1.8)
+    private let analyzer = LiveShotAnalyzer(minimumShotIntervalOverride: 2.6)
     private let queue = DispatchQueue(label: "arc45.video.stream.queue", qos: .userInitiated)
     private let stateLock = NSLock()
 
@@ -65,7 +65,14 @@ final class VideoRealtimeStreamEngine: @unchecked Sendable {
             queue: .main
         ) { [weak self] _ in
             self?.stopStreaming()
+            self?.flushPending()
             self?.onPlaybackEnded?()
+        }
+    }
+
+    func flushPending() {
+        queue.async { [self] in
+            analyzer.flushPendingShot()
         }
     }
 
